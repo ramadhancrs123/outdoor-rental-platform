@@ -170,8 +170,16 @@ export async function exportFinanceReportToExcel(report: FinanceExportReport, bu
       [item.currency_code, "Pendapatan penjualan retail", Number(item.retail_income ?? 0), "", "Transaksi keuangan dengan sumber penjualan retail."],
       [item.currency_code, "Pendapatan sumber lain", Number(item.other_income ?? 0), "", "Pemasukan yang bukan berasal dari penyewaan atau penjualan retail."],
       [item.currency_code, "Pemasukan tercatat", item.recorded_income, item.recorded_income_transaction_count, "Seluruh transaksi Finance berstatus tercatat."],
-      [item.currency_code, "Pengeluaran tercatat", item.recorded_expense, item.recorded_expense_transaction_count, "Transaksi Finance berstatus tercatat."],
-      [item.currency_code, "Net transaksi", item.net_operational_movement, item.recorded_income_transaction_count + item.recorded_expense_transaction_count, "Pemasukan dikurangi pengeluaran tercatat dalam mata uang yang sama; bukan laba bersih atau saldo kas."],
+      [item.currency_code, "Kas keluar tercatat", item.recorded_expense, item.recorded_expense_transaction_count, "Seluruh transaksi Finance berarah keluar; termasuk kas keluar pembelian."],
+      [item.currency_code, "Arus kas operasional", item.net_operational_movement, item.recorded_income_transaction_count + item.recorded_expense_transaction_count, "Pemasukan dikurangi kas keluar tercatat dalam mata uang yang sama; transfer internal tidak dihitung. Bukan laba bersih atau saldo kas akhir."],
+      [item.currency_code, "Kas keluar pembelian persediaan", item.purchase_cash_out, "", "Arus kas pembelian; bukan HPP sampai barang terjual."],
+      [item.currency_code, "Kas keluar selain pembelian", item.other_cash_out, "", "Kas keluar yang bukan pembelian; dapat mencakup pengeluaran dan payout."],
+      [item.currency_code, "Omzet penjualan retail selesai", item.retail_gross_sales, "", "Berdasarkan baris penjualan berstatus completed, bukan penerimaan kas."],
+      [item.currency_code, "HPP retail diketahui", item.retail_known_hpp, "", "Snapshot biaya perolehan pada saat penjualan."],
+      [item.currency_code, "Laba kotor retail terhitung", item.retail_gross_profit_known, "", "Hanya baris dengan HPP diketahui; belum termasuk baris HPP yang tidak lengkap."],
+      [item.currency_code, "Cakupan HPP retail", item.retail_hpp_coverage_pct == null ? "Tidak tersedia" : item.retail_hpp_coverage_pct.toFixed(2) + "%", "", "Proporsi omzet penjualan selesai yang memiliki HPP."],
+      [item.currency_code, "Omzet tanpa HPP", item.retail_hpp_unknown_revenue, "", "Omzet baris penjualan selesai yang biaya perolehannya belum diketahui."],
+      [item.currency_code, "HPP barang bonus", item.retail_bonus_hpp_cost, item.retail_bonus_hpp_unknown_lines, "Biaya bonus promo dipisahkan dari omzet penjualan retail."],
       [item.currency_code, "Pembayaran tercatat", item.recorded_payment_amount, item.recorded_payment_count, "Fakta pembayaran ditampilkan terpisah, tidak dijumlahkan ke transaksi Finance."],
       [item.currency_code, "Koreksi pemasukan (reversal)", item.reversal_income_in_period, "", "Bagian dari transaksi Finance; dirinci terpisah."],
       [item.currency_code, "Koreksi pengeluaran (reversal)", item.reversal_expense_in_period, "", "Bagian dari transaksi Finance; dirinci terpisah."],
@@ -201,6 +209,22 @@ export async function exportFinanceReportToExcel(report: FinanceExportReport, bu
     widths: [16, 38, 24, 20, 88],
     rows: summaryRows,
     numericColumns: [3],
+  });
+
+  writeTableSheet(workbook, {
+    name: "Kesiapan Aset Rental",
+    title: "DASAR BIAYA PEROLEHAN ASET RENTAL",
+    businessName,
+    period: report.period,
+    headers: ["Indikator", "Jumlah", "Keterangan"],
+    widths: [42, 18, 100],
+    rows: [
+      ["Unit rental aktif (siap, disewa, perawatan)", report.rentalAssetCostCoverage.total_units, "Snapshot unit saat laporan dibuat; bukan jumlah unit yang disewa pada periode."],
+      ["Unit dengan harga perolehan", report.rentalAssetCostCoverage.units_with_acquisition_cost, "Memiliki dasar biaya perolehan unit yang tercatat."],
+      ["Unit tanpa harga perolehan", report.rentalAssetCostCoverage.units_without_acquisition_cost, "Belum dapat dimasukkan ke perhitungan biaya aset rental."],
+      ["Cakupan harga perolehan", report.rentalAssetCostCoverage.total_units > 0 ? (report.rentalAssetCostCoverage.units_with_acquisition_cost / report.rentalAssetCostCoverage.total_units * 100).toFixed(2) + "%" : "Tidak tersedia", "Persentase cakupan data biaya perolehan."],
+    ],
+    numericColumns: [2],
   });
 
   writeTableSheet(workbook, {

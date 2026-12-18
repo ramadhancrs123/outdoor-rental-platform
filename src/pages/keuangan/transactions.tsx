@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, ChevronDown, RefreshCw, WalletCards } from "lucide-react";
+import { ArrowDownRight, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, ChevronDown, RefreshCw, WalletCards } from "lucide-react";
 import { Link, useParams } from "react-router";
 
 import { useState } from "react";
@@ -197,22 +197,23 @@ export function TransactionList() {
 
           <div className="grid min-w-0 gap-2.5 md:hidden">
             {data.items.map((item) => {
+              const transfer = item.arah === "transfer" || item.jenis === "transfer";
               const masuk = item.arah === "income" || item.arah === "masuk";
               return (
                 <Link key={item.transaksi_keuangan_id} to={paths.keuangan + "/transaksi/" + item.transaksi_keuangan_id} className="block min-w-0">
                   <article className="min-w-0 overflow-hidden rounded-[18px] border border-border/60 bg-background px-3 py-3 transition-colors hover:bg-muted/20">
                     <div className="flex items-start gap-2.5">
-                      <span className={"grid size-9 shrink-0 place-items-center rounded-xl " + (masuk ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/25 dark:text-emerald-300" : "bg-rose-50 text-rose-700 dark:bg-rose-950/25 dark:text-rose-300")}>
-                        {masuk ? <ArrowDownRight className="size-4" /> : <ArrowUpRight className="size-4" />}
+                      <span className={"grid size-9 shrink-0 place-items-center rounded-xl " + (transfer ? "bg-sky-50 text-sky-700 dark:bg-sky-950/25 dark:text-sky-300" : masuk ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/25 dark:text-emerald-300" : "bg-rose-50 text-rose-700 dark:bg-rose-950/25 dark:text-rose-300")}>
+                        {transfer ? <ArrowLeftRight className="size-4" /> : masuk ? <ArrowDownRight className="size-4" /> : <ArrowUpRight className="size-4" />}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2.5">
                           <div className="min-w-0">
                             <p className="truncate text-[10px] font-semibold">{item.nomor_transaksi}</p>
-                            <p className="mt-0.5 truncate text-[9px] text-muted-foreground">{semanticFinanceLabel(item.jenis)} · {masuk ? "Pemasukan" : "Pengeluaran"}</p>
+                            <p className="mt-0.5 truncate text-[9px] text-muted-foreground">{semanticFinanceLabel(item.jenis)} · {transfer ? "Transfer internal" : masuk ? "Pemasukan" : "Pengeluaran"}</p>
                           </div>
                           <div className="text-right">
-                            <p className={"text-[13px] font-bold tabular-nums " + (masuk ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300")}>{masuk ? "+" : "−"}{formatFinanceMoney(item.amount, item.currency_code)}</p>
+                            <p className={"text-[13px] font-bold tabular-nums " + (transfer ? "text-sky-700 dark:text-sky-300" : masuk ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300")}>{transfer ? "" : masuk ? "+" : "−"}{formatFinanceMoney(item.amount, item.currency_code)}</p>
                             <span className="mt-1 inline-flex rounded-full bg-muted/50 px-2 py-0.5 text-[8px] font-semibold text-muted-foreground">{semanticFinanceLabel(item.status)}</span>
                           </div>
                         </div>
@@ -257,7 +258,7 @@ export function TransactionList() {
                         </Link>
                       </td>
                       <td className="px-4 py-3.5">{semanticFinanceLabel(item.jenis)}</td>
-                      <td className="px-4 py-3.5">{item.arah === "income" || item.arah === "masuk" ? "Pemasukan" : "Pengeluaran"}</td>
+                      <td className="px-4 py-3.5">{item.arah === "transfer" || item.jenis === "transfer" ? "Transfer internal" : item.arah === "income" || item.arah === "masuk" ? "Pemasukan" : "Pengeluaran"}</td>
                       <td className="px-4 py-3.5">{semanticFinanceLabel(item.sumber_type) || "-"}</td>
                       <td className="px-4 py-3.5 font-semibold tabular-nums">{formatFinanceMoney(item.amount, item.currency_code)}</td>
                       <td className="px-4 py-3.5"><FinanceStatus status={semanticFinanceLabel(item.status)} tone={statusTone(item.status)} /></td>
@@ -317,6 +318,36 @@ export function TransactionShow() {
           <div className="sm:col-span-2"><Info label="Catatan" value={item.catatan ?? "-"} /></div>
         </CardContent>
       </Card>
+      {item.transfer ? (
+        <Card className="border-sky-200/70 bg-sky-50/45 shadow-sm dark:border-sky-900/40 dark:bg-sky-950/10">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">Rincian Transfer Internal</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Link to={paths.keuangan + "/akun/" + item.transfer.source_account_id} className="rounded-xl border bg-background p-3 transition hover:border-primary/30">
+                <p className="text-[10px] text-muted-foreground">Kas sumber</p>
+                <p className="mt-1 text-sm font-semibold">{item.transfer.source_account_name}</p>
+                <p className="mt-1 text-[9px] text-primary">Buka mutasi akun</p>
+              </Link>
+              <Link to={paths.keuangan + "/akun/" + item.transfer.target_account_id} className="rounded-xl border bg-background p-3 transition hover:border-primary/30">
+                <p className="text-[10px] text-muted-foreground">Kas tujuan</p>
+                <p className="mt-1 text-sm font-semibold">{item.transfer.target_account_name}</p>
+                <p className="mt-1 text-[9px] text-primary">Buka mutasi akun</p>
+              </Link>
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-background px-3 py-2.5">
+              <span className="text-[10px] text-muted-foreground">Nominal dipindahkan</span>
+              <strong className="text-sm tabular-nums">{formatFinanceMoney(item.transfer.amount, item.transfer.currency_code)}</strong>
+            </div>
+            <Info label="Waktu transfer" value={formatFinanceDateTime(item.transfer.transferred_at, context.data.timezone)} />
+            <Info label="Status transfer" value={semanticFinanceLabel(item.transfer.status)} />
+            <Info label="Catatan" value={item.transfer.note ?? "-"} />
+            <p className="text-[10px] leading-4 text-muted-foreground">Transfer internal memindahkan saldo antara dua akun. Nilai ini tidak menambah pendapatan usaha atau pengeluaran usaha.</p>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Card className="border-primary/10 bg-primary/[0.03] shadow-sm">
         <CardContent className="space-y-3 p-5">
           <p className="text-sm font-semibold">Traceability</p>

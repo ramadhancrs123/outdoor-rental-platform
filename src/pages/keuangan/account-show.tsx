@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, Building2, CircleAlert, ChevronDown, ShieldCheck, WalletCards } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Building2, CircleAlert, ChevronDown, ShieldCheck, WalletCards } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -23,7 +24,19 @@ function movementSourceLabel(movement: Awaited<ReturnType<typeof getFinanceAccou
   if (movement.expense_id) {
     return ["Pengeluaran", movement.expense_category ?? null, movement.expense_description ?? null].filter(Boolean).join(" · ");
   }
-  if (movement.sumber_type === "transfer") return "Transfer antar akun";
+  if (movement.sumber_type === "stakeholder_cash_segregation") {
+    const counterparty = movement.arah === "keluar"
+      ? movement.transfer_to_account_name
+      : movement.transfer_from_account_name;
+    return ["Transfer pribadi Pengelola", counterparty].filter(Boolean).join(" · ");
+  }
+  if (movement.sumber_type === "transfer_akun" || movement.sumber_type === "transfer") {
+    const counterparty = movement.arah === "keluar"
+      ? movement.transfer_to_account_name
+      : movement.transfer_from_account_name;
+    return ["Transfer antar akun", counterparty].filter(Boolean).join(" · ");
+  }
+  if (movement.sumber_type === "operator_withdrawal") return "Pencairan hasil Pengelola";
   if (movement.sumber_type === "investor_account_transfer") return "Transfer internal akun Investor";
   if (movement.sumber_type === "investor_self_transfer") return "Transfer saldo Investor";
   return semanticFinanceLabel(movement.sumber_type);
@@ -37,6 +50,9 @@ function movementHref(movement: Awaited<ReturnType<typeof getFinanceAccountDetai
 }
 
 export function FinanceAccountShow() {
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
   useFinanceRealtime();
   const { id } = useParams();
   const context = useQuery({ queryKey: ["keuangan", "context"], queryFn: getKeuanganContext, staleTime: 60_000 });
@@ -74,6 +90,13 @@ export function FinanceAccountShow() {
   const { account, movements } = detail.data;
   const isBank = account.jenis_akun === "bank";
   const accountType = isBank ? "Bank" : account.jenis_akun === "kas" ? "Kas" : account.jenis_akun === "e_wallet" ? "Dompet Digital" : "Lainnya";
+  const accountFunctionLabel = account.fungsi_akun === "operasional"
+    ? "Kas Usaha"
+    : account.fungsi_akun === "pengelola"
+      ? "Kas Pribadi Pengelola"
+      : account.fungsi_akun === "investor"
+        ? "Saldo Investor"
+        : "Fungsi akun belum diketahui";
 
   return (
     <FinanceShell variant="home" title="Detail Akun">
@@ -87,7 +110,7 @@ export function FinanceAccountShow() {
                 {isBank ? <Building2 className="size-6" /> : <WalletCards className="size-6" />}
               </span>
               <div className="min-w-0">
-                <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-white/55">Akun Uang</p>
+                <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-white/55">{accountFunctionLabel}</p>
                 <h1 className="mt-1 truncate text-[20px] font-bold tracking-tight sm:text-2xl">{account.nama_akun}</h1>
                 <p className="mt-1 truncate text-[10px] text-white/55">{account.kode_akun} · {accountType} · {account.mata_uang}</p>
               </div>
@@ -124,11 +147,11 @@ export function FinanceAccountShow() {
 
       <section className="grid grid-cols-2 gap-2">
         <div className="rounded-[20px] border border-emerald-100 bg-emerald-50/60 px-3.5 py-3.5 dark:border-emerald-900/30 dark:bg-emerald-950/10">
-          <p className="text-[9px] text-muted-foreground">Uang masuk</p>
+          <p className="text-[9px] text-muted-foreground">Mutasi masuk</p>
           <p className="mt-1 text-[16px] font-bold tabular-nums text-emerald-800 dark:text-emerald-200">{formatFinanceMoney(account.uang_masuk, account.mata_uang)}</p>
         </div>
         <div className="rounded-[20px] border border-rose-100 bg-rose-50/60 px-3.5 py-3.5 dark:border-rose-900/30 dark:bg-rose-950/10">
-          <p className="text-[9px] text-muted-foreground">Uang keluar</p>
+          <p className="text-[9px] text-muted-foreground">Mutasi keluar</p>
           <p className="mt-1 text-[16px] font-bold tabular-nums text-rose-800 dark:text-rose-200">{formatFinanceMoney(account.uang_keluar, account.mata_uang)}</p>
         </div>
       </section>
@@ -166,6 +189,7 @@ export function FinanceAccountShow() {
         <div className="mt-3 space-y-2">
           {movements.length ? movements.map((movement) => {
             const masuk = movement.arah === "masuk";
+            const transfer = ["stakeholder_cash_segregation", "transfer_akun", "transfer", "operator_withdrawal"].includes(movement.sumber_type);
             return (
               <Link
                 key={movement.pergerakan_akun_keuangan_id}
@@ -173,8 +197,8 @@ export function FinanceAccountShow() {
                 className="block rounded-[18px] border border-border/60 bg-background px-3 py-3 transition hover:bg-muted/20"
               >
                 <div className="flex items-start gap-2.5">
-                  <span className={masuk ? "grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/25 dark:text-emerald-300" : "grid size-9 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700 dark:bg-rose-950/25 dark:text-rose-300"}>
-                    {masuk ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}
+                  <span className={transfer ? "grid size-9 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700 dark:bg-sky-950/25 dark:text-sky-300" : masuk ? "grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/25 dark:text-emerald-300" : "grid size-9 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700 dark:bg-rose-950/25 dark:text-rose-300"}>
+                    {transfer ? <ArrowLeftRight className="size-4" /> : masuk ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2.5">
@@ -185,12 +209,12 @@ export function FinanceAccountShow() {
                           {movement.transaksi_nomor ? " · " + movement.transaksi_nomor : ""}
                         </p>
                       </div>
-                      <p className={masuk ? "shrink-0 text-[12px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300" : "shrink-0 text-[12px] font-bold tabular-nums text-rose-700 dark:text-rose-300"}>
+                      <p className={transfer ? "shrink-0 text-[12px] font-bold tabular-nums text-sky-700 dark:text-sky-300" : masuk ? "shrink-0 text-[12px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300" : "shrink-0 text-[12px] font-bold tabular-nums text-rose-700 dark:text-rose-300"}>
                         {masuk ? "+" : "−"}{formatFinanceMoney(movement.amount, movement.mata_uang)}
                       </p>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className="rounded-full text-[8px]">{movement.sumber_type === "investor_account_transfer" ? "Transfer internal Investor" : semanticFinanceLabel(movement.sumber_type)}</Badge>
+                      <Badge variant="outline" className="rounded-full text-[8px]">{movement.sumber_type === "stakeholder_cash_segregation" ? "Transfer pribadi" : movement.sumber_type === "investor_account_transfer" ? "Transfer internal Investor" : semanticFinanceLabel(movement.sumber_type)}</Badge>
                       <Badge variant={movement.status === "recorded" ? "secondary" : "outline"} className="rounded-full text-[8px]">{semanticFinanceLabel(movement.status)}</Badge>
                       {movement.payment_method ? <Badge variant="outline" className="rounded-full text-[8px]">{semanticFinanceLabel(movement.payment_method)}</Badge> : null}
                     </div>

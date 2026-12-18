@@ -1,7 +1,7 @@
 import { createClientId } from "@/lib/client-id";
 import { supabase } from "@/app/providers/supabase/client";
 import { getCatalogMediaUrl } from "@/features/katalog/service";
-import type { CreateSaleInput, MixedCheckoutCommandResult, SaleCatalogItem, SaleCommandResult, SaleListItem, SalePaymentMethod, SaleReceiptData } from "./types";
+import type { CreateSaleInput, MixedCheckoutCommandResult, SaleCatalogItem, SaleCommandResult, SaleListItem, SalePaymentMethod, SaleReceiptData, SaleSetupCandidate } from "./types";
 import type { CheckoutDiscountRequest } from "@/features/penyewaan/types";
 import { getFinanceBusinessDateOnly, localDateTimeToUtcIso } from "@/features/keuangan/utils";
 
@@ -136,7 +136,7 @@ export async function listSaleCatalogItems(usahaId: string): Promise<SaleCatalog
         key, barang_id: product.barang_id, varian_barang_id: null,
         nama: product.nama, nama_barang: product.nama, nama_varian: null,
         kategori_barang_id: product.kategori_barang_id,
-        kategori_nama: product.kategori?.nama ?? "Lainnya",
+        kategori_nama: (Array.isArray(product.kategori) ? product.kategori[0]?.nama : product.kategori?.nama) ?? "Lainnya",
         harga_jual: normalPrice,
         harga_jual_efektif: promoPrice.effectivePrice,
         promo_diskon_persen: promoPrice.discountPercent,
@@ -163,7 +163,7 @@ export async function listSaleCatalogItems(usahaId: string): Promise<SaleCatalog
         nama: product.nama + " · " + variant.nama,
         nama_barang: product.nama, nama_varian: variant.nama,
         kategori_barang_id: product.kategori_barang_id,
-        kategori_nama: product.kategori?.nama ?? "Lainnya",
+        kategori_nama: (Array.isArray(product.kategori) ? product.kategori[0]?.nama : product.kategori?.nama) ?? "Lainnya",
         harga_jual: normalPrice,
         harga_jual_efektif: promoPrice.effectivePrice,
         promo_diskon_persen: promoPrice.discountPercent,
@@ -176,6 +176,137 @@ export async function listSaleCatalogItems(usahaId: string): Promise<SaleCatalog
     }
   }
   return items.sort((a,b)=>a.nama.localeCompare(b.nama,"id"));
+}
+
+/**
+ * Active products/variants that can be enabled for POS without creating a
+ * duplicate catalog record. Quantity HPP follows the stock weighted average;
+ * serialized items retain their per-unit acquisition costs.
+ */
+export async function listSaleSetupCandidates(usahaId: string): Promise<SaleSetupCandidate[]> {
+  const [productsResult, variantsResult] = await Promise.all([
+    supabase.from("barang")
+      .select("barang_id,usaha_id,kategori_barang_id,nama,status,is_sellable,is_rentable,harga_jual,harga_beli,inventory_mode,satuan_jual,updated_at,kategori:kategori_barang!barang_kategori_tenant_fk(nama)")
+      .eq("usaha_id", usahaId).eq("status", "active").order("nama", { ascending: true }),
+    supabase.from("varian_barang")
+      .select("varian_barang_id,barang_id,usaha_id,nama,status,is_sellable,is_rentable,harga_jual,harga_beli,inventory_mode,updated_at")
+      .eq("usaha_id", usahaId).eq("status", "active").order("nama", { ascending: true }),
+  ]);
+  if (productsResult.error) throw productsResult.error;
+  if (variantsResult.error) throw variantsResult.error;
+
+  const products = (productsResult.data ?? []) as Array<{
+    barang_id: string; kategori_barang_id: string; nama: string; status: string;
+    is_sellable: boolean; is_rentable: boolean; harga_jual: number | string | null;
+    harga_beli: number | string | null; inventory_mode: SaleCatalogItem["inventory_mode"];
+    satuan_jual: string | null; updated_at: string;
+    kategori: Array<{ nama: string }> | { nama: string } | null;
+  }>;
+  const variants = (variantsResult.data ?? []) as Array<{
+    varian_barang_id: string; barang_id: string; nama: string; status: string;
+    is_sellable: boolean | null; is_rentable: boolean | null;
+    harga_jual: number | string | null; harga_beli: number | string | null;
+    inventory_mode: SaleCatalogItem["inventory_mode"] | null; updated_at: string;
+  }>;
+  const productIds = products.map((product) => product.barang_id);
+  if (!productIds.length) return [];
+
+  const [stocksResult, unitsResult] = await Promise.all([
+    supabase.from("stok_barang")
+      .select("barang_id,varian_barang_id,jumlah,average_unit_cost")
+      .eq("usaha_id", usahaId).in("barang_id", productIds),
+    supabase.from("unit_barang")
+      .select("barang_id,varian_barang_id,status,harga_perolehan")
+      .eq("usaha_id", usahaId).in("barang_id", productIds),
+  ]);
+  if (stocksResult.error) throw stocksResult.error;
+  if (unitsResult.error) throw unitsResult.error;
+
+  const stockByTarget = new Map<string, { quantity: number; averageCost: number | null }>();
+  for (const stock of (stocksResult.data ?? []) as Array<{
+    barang_id: string; varian_barang_id: string | null; jumlah: number;
+    average_unit_cost: number | string | null;
+  }>) {
+    stockByTarget.set(stock.varian_barang_id ?? stock.barang_id, {
+      quantity: Number(stock.jumlah),
+      averageCost: stock.average_unit_cost == null ? null : Number(stock.average_unit_cost),
+    });
+  }
+  const readyUnitsByTarget = new Map<string, number>();
+  const unitHppByTarget = new Map<string, { total: number; known: number }>();
+  for (const unit of (unitsResult.data ?? []) as Array<{
+    barang_id: string; varian_barang_id: string | null; status: string;
+    harga_perolehan: number | string | null;
+  }>) {
+    if (unit.status !== "ready") continue;
+    const key = unit.varian_barang_id ?? unit.barang_id;
+    readyUnitsByTarget.set(key, (readyUnitsByTarget.get(key) ?? 0) + 1);
+    if (unit.harga_perolehan != null) {
+      const current = unitHppByTarget.get(key) ?? { total: 0, known: 0 };
+      current.total += Number(unit.harga_perolehan);
+      current.known += 1;
+      unitHppByTarget.set(key, current);
+    }
+  }
+
+  const candidates: SaleSetupCandidate[] = [];
+  for (const product of products) {
+    const productVariants = variants.filter((variant) => variant.barang_id === product.barang_id);
+    const addCandidate = (variant: (typeof variants)[number] | null) => {
+      const key = variant?.varian_barang_id ?? product.barang_id;
+      const mode = variant?.inventory_mode ?? product.inventory_mode;
+      const stock = stockByTarget.get(key);
+      const masterHppValue = variant?.harga_beli ?? product.harga_beli;
+      const masterHpp = masterHppValue == null ? null : Number(masterHppValue);
+      const averageHpp = stock?.averageCost ?? null;
+      const readyUnitCount = readyUnitsByTarget.get(key) ?? 0;
+      const unitHpp = unitHppByTarget.get(key);
+      const serializedHppComplete = readyUnitCount > 0 && unitHpp?.known === readyUnitCount;
+      // Quantity sales use stok_barang.average_unit_cost at checkout. A master
+      // HPP must not be presented as the actual cost when stock already exists
+      // but its weighted average is missing.
+      const hppValue = mode === "serialized"
+        ? serializedHppComplete && unitHpp ? unitHpp.total / unitHpp.known : null
+        : mode === "quantity"
+          ? (stock?.quantity ?? 0) > 0 ? averageHpp : averageHpp ?? masterHpp
+          : masterHpp;
+      const hppSource: SaleSetupCandidate["hpp_source"] = mode === "serialized"
+        ? "per_unit"
+        : mode === "quantity" && (stock?.quantity ?? 0) > 0
+          ? averageHpp != null ? "average_stock" : "missing"
+          : mode === "quantity" && averageHpp != null
+            ? "average_stock"
+            : hppValue != null
+              ? "master"
+              : "missing";
+      const priceValue = variant?.harga_jual ?? product.harga_jual;
+
+      candidates.push({
+        key,
+        barang_id: product.barang_id,
+        varian_barang_id: variant?.varian_barang_id ?? null,
+        nama: variant ? product.nama + " · " + variant.nama : product.nama,
+        kategori_nama: (Array.isArray(product.kategori) ? product.kategori[0]?.nama : product.kategori?.nama) ?? "Lainnya",
+        is_sellable: variant ? (variant.is_sellable ?? product.is_sellable) : product.is_sellable,
+        is_rentable: variant ? (variant.is_rentable ?? product.is_rentable) : product.is_rentable,
+        harga_jual: priceValue == null ? null : Number(priceValue),
+        hpp_value: hppValue,
+        hpp_source: hppSource,
+        inventory_mode: mode,
+        available_stock: mode === "untracked" ? null : mode === "quantity"
+          ? stock?.quantity ?? 0
+          : readyUnitsByTarget.get(key) ?? 0,
+        satuan_jual: product.satuan_jual || "pcs",
+        updated_at: variant?.updated_at ?? product.updated_at,
+      });
+    };
+
+    // A parent with variants is selectable only if it is itself a POS item.
+    if (product.is_sellable || productVariants.length === 0) addCandidate(null);
+    for (const variant of productVariants) addCandidate(variant);
+  }
+
+  return candidates.sort((a, b) => a.nama.localeCompare(b.nama, "id"));
 }
 
 export async function createSale(

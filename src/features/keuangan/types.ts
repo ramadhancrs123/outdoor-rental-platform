@@ -42,6 +42,18 @@ export type FinanceTransaction = {
   catatan: string | null;
   created_at: string;
   updated_at: string;
+  transfer?: {
+    transfer_id: string;
+    source_account_id: string;
+    source_account_name: string;
+    target_account_id: string;
+    target_account_name: string;
+    amount: number;
+    currency_code: string;
+    transferred_at: string;
+    note: string | null;
+    status: string;
+  } | null;
 };
 
 export type FinancePayment = {
@@ -174,6 +186,12 @@ export type FinanceAccountMovement = {
   expense_id: string | null;
   expense_category: string | null;
   expense_description: string | null;
+  transfer_id?: string | null;
+  transfer_from_account_id?: string | null;
+  transfer_to_account_id?: string | null;
+  transfer_from_account_name?: string | null;
+  transfer_to_account_name?: string | null;
+  transfer_note?: string | null;
 };
 
 export type RecordPaymentInput = {
@@ -440,4 +458,35 @@ export type RentalConsequenceReview = {
   reviewed_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+
+export type OperationalCashPolicy = {
+  status: "OK" | "CONFIG_REQUIRED";
+  participation_id?: string;
+  investor_id?: string;
+  pengelola_akun_admin_id?: string | null;
+  operational_reserve_amount?: number;
+  period_start_day?: number;
+  period_end_day?: number;
+  effective_from?: string;
+  effective_until?: string | null;
+  updated_at?: string;
+  business_date?: string;
+  timezone?: string;
+  currency_code?: string | null;
+  currency_count?: number;
+};
+
+export type StakeholderCashTransferResult = {
+  transfer_id: string;
+  transaction_id: string;
+  stakeholder_type: "investor" | "pengelola";
+  source_account_id: string;
+  target_account_id: string;
+  amount: number;
+  currency_code: string;
+  movement_kind: "cash_segregation";
+  affects_entitlement: false;
+  status: "recorded";
 };

@@ -33,9 +33,9 @@ function errorMessage(error: unknown) {
 function typeLabel(value: string) {
   const labels: Record<string, string> = {
     gudang: "Gudang",
-    pickup_point: "Pickup Point",
+    pickup_point: "Titik Pengambilan",
     kantor: "Kantor",
-    maintenance: "Maintenance",
+    maintenance: "Perawatan",
     lainnya: "Lainnya",
   };
   return labels[value] ?? value;
@@ -62,7 +62,7 @@ export function InventoryLocations() {
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!context.data?.usahaId) throw new Error("Konteks Usaha belum siap.");
+      if (!context.data?.usahaId) throw new Error("Data usaha belum tersedia.");
       if (!form.nama.trim()) throw new Error("Nama lokasi wajib diisi.");
       if (editingId) {
         const editingLocation = locations.data?.find((item) => item.lokasi_id === editingId);
@@ -105,7 +105,7 @@ export function InventoryLocations() {
   }
 
   if (context.error || !context.data) {
-    return <Alert variant="destructive"><AlertTitle>Master Lokasi belum dapat dibuka</AlertTitle><AlertDescription>{errorMessage(context.error)}</AlertDescription></Alert>;
+    return <Alert variant="destructive"><AlertTitle>Data Lokasi belum dapat dibuka</AlertTitle><AlertDescription>{errorMessage(context.error)}</AlertDescription></Alert>;
   }
 
   const rows = locations.data ?? [];
@@ -115,10 +115,10 @@ export function InventoryLocations() {
     <div className="mx-auto w-full max-w-6xl space-y-4 pb-24 lg:space-y-5 lg:pb-10">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-muted-foreground">Inventaris · Master</p>
+          <p className="text-sm font-medium text-muted-foreground">Inventaris · Lokasi</p>
           <h1 className="text-2xl font-bold tracking-tight">Lokasi</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Tetapkan tempat fisik seperti gudang, pickup point, dan area maintenance. Lokasi adalah fakta tempat, bukan status unit.
+            Atur tempat penyimpanan unit seperti gudang, titik pengambilan, dan area perawatan. Lokasi menunjukkan tempat unit berada, bukan kondisi unit.
           </p>
         </div>
         <Button asChild variant="outline" className="h-11 rounded-xl">
@@ -127,15 +127,15 @@ export function InventoryLocations() {
       </header>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Card className="rounded-2xl shadow-sm"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Total lokasi</p><p className="mt-1 text-2xl font-bold">{rows.length}</p><p className="text-xs text-muted-foreground">dalam usaha aktif</p></CardContent></Card>
-        <Card className="rounded-2xl shadow-sm"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Aktif</p><p className="mt-1 text-2xl font-bold">{activeCount}</p><p className="text-xs text-muted-foreground">dapat dipilih di Inventaris</p></CardContent></Card>
-        <Card className="rounded-2xl shadow-sm"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Usaha</p><p className="mt-1 truncate text-base font-bold">{context.data.usahaNama}</p><p className="text-xs text-muted-foreground">tenant aktif</p></CardContent></Card>
+        <Card className="rounded-2xl shadow-sm"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Total lokasi</p><p className="mt-1 text-2xl font-bold">{rows.length}</p><p className="text-xs text-muted-foreground">untuk usaha ini</p></CardContent></Card>
+        <Card className="rounded-2xl shadow-sm"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Aktif</p><p className="mt-1 text-2xl font-bold">{activeCount}</p><p className="text-xs text-muted-foreground">tersedia saat mendaftarkan unit</p></CardContent></Card>
+        <Card className="rounded-2xl shadow-sm"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Usaha</p><p className="mt-1 truncate text-base font-bold">{context.data.usahaNama}</p><p className="text-xs text-muted-foreground">usaha aktif</p></CardContent></Card>
       </div>
 
       <Card className="rounded-2xl shadow-sm">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base"><Warehouse className="size-5" />{editingId ? "Ubah Lokasi" : "Tambah Lokasi"}</CardTitle>
-          <p className="text-sm text-muted-foreground">{editingId ? "Perbarui metadata lokasi tanpa mengubah histori unit." : "Buat lokasi yang nantinya langsung tersedia pada pemilihan Lokasi awal di Inventaris."}</p>
+          <p className="text-sm text-muted-foreground">{editingId ? "Perbarui informasi lokasi tanpa mengubah riwayat unit." : "Lokasi baru dapat langsung dipilih saat mendaftarkan unit."}</p>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <label className="grid gap-2 text-sm font-medium">Nama Lokasi <span className="text-destructive">*</span>
@@ -146,9 +146,9 @@ export function InventoryLocations() {
               <SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="gudang">Gudang</SelectItem>
-                <SelectItem value="pickup_point">Pickup Point</SelectItem>
+                <SelectItem value="pickup_point">Titik Pengambilan</SelectItem>
                 <SelectItem value="kantor">Kantor</SelectItem>
-                <SelectItem value="maintenance">Maintenance</SelectItem>
+                <SelectItem value="maintenance">Perawatan</SelectItem>
                 <SelectItem value="lainnya">Lainnya</SelectItem>
               </SelectContent>
             </Select>
@@ -181,9 +181,9 @@ export function InventoryLocations() {
       {locations.isPending ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 6 }).map((_, index) => <div key={index} className="h-36 animate-pulse rounded-2xl bg-muted" />)}</div>
       ) : locations.error ? (
-        <Alert variant="destructive"><AlertTitle>Master lokasi gagal dimuat</AlertTitle><AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><span>{errorMessage(locations.error)}</span><Button variant="outline" size="sm" onClick={() => void locations.refetch()}><RefreshCw />Coba lagi</Button></AlertDescription></Alert>
+        <Alert variant="destructive"><AlertTitle>Daftar lokasi gagal dimuat</AlertTitle><AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><span>{errorMessage(locations.error)}</span><Button variant="outline" size="sm" onClick={() => void locations.refetch()}><RefreshCw />Coba lagi</Button></AlertDescription></Alert>
       ) : rows.length === 0 ? (
-        <Card className="rounded-2xl shadow-sm"><CardContent className="flex min-h-64 flex-col items-center justify-center gap-3 p-6 text-center"><div className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary"><MapPin className="size-7" /></div><div><p className="font-semibold">Belum ada lokasi</p><p className="mt-1 max-w-lg text-sm leading-6 text-muted-foreground">Tambahkan lokasi pertama. Setelah tersimpan, lokasi aktif akan langsung muncul pada form Daftarkan Unit.</p></div></CardContent></Card>
+        <Card className="rounded-2xl shadow-sm"><CardContent className="flex min-h-64 flex-col items-center justify-center gap-3 p-6 text-center"><div className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary"><MapPin className="size-7" /></div><div><p className="font-semibold">Belum ada lokasi</p><p className="mt-1 max-w-lg text-sm leading-6 text-muted-foreground">Tambahkan lokasi pertama. Setelah tersimpan, lokasi aktif akan langsung muncul saat mendaftarkan unit.</p></div></CardContent></Card>
       ) : (
         <>
           <div className="grid gap-3 md:hidden">

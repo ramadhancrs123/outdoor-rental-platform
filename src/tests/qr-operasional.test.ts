@@ -1,4 +1,5 @@
 import { PDFDocument } from "pdf-lib";
+import { buildSaleReceiptThermalHtml } from "@/features/penjualan/receipt";
 import { describe, expect, test } from "vitest";
 import { parseQrValue } from "@/features/qr-operasional/scan";
 import {
@@ -193,11 +194,16 @@ describe("QR operasional foundation", () => {
       },
       pembayaran: { tercatat: 197000, sisa: 0, status: "lunas" as const },
     };
-    const html = buildRentalReceiptHtml(receipt, "data:image/png;base64,TEST", "data:image/webp;base64,LOGO");
+    const html = buildRentalReceiptHtml(receipt, "data:image/png;base64,TEST", "data:image/png;base64,THERMAL-LOGO");
 
     expect(html).toContain("@page { size: 58mm auto; margin: 0; }");
     expect(html).toContain("data:image/png;base64,TEST");
-    expect(html).toContain("data:image/webp;base64,LOGO");
+    expect(html).toContain('src="data:image/png;base64,THERMAL-LOGO"');
+    expect(html).not.toContain('logo.webp');
+    for (const fadedColor of ["#111827", "#6b7280", "#4b5563", "#374151", "#9ca3af"]) {
+      expect(html).not.toContain(fadedColor);
+    }
+    expect(html).toContain("color: #000;");
     expect(html).toContain("AKASHA OUTDOOR");
     expect(html).toContain("ready for your wild journey");
     expect(html).toContain("DETAIL TRANSAKSI & PENYEWA");
@@ -246,6 +252,44 @@ describe("QR operasional foundation", () => {
     expect(html.indexOf("Dicetak dengan Akasha Outdoor Management System")).toBeGreaterThan(html.indexOf("Semoga perjalanan Anda menyenangkan."));
 
     expect(buildThermalReceiptPrintHtml(receipt, "data:image/png;base64,TEST")).toContain("AKASHA OUTDOOR");
+  });
+
+  test("builds a sale-only 58mm thermal receipt with pure-black text and monochrome logo", () => {
+    const html = buildSaleReceiptThermalHtml({
+      usaha_nama: "Akasha Outdoor",
+      usaha_alamat: "Jl. QA No. 1",
+      usaha_telepon: "081234567890",
+      usaha_email: null,
+      timezone: "Asia/Jakarta",
+      nomor_checkout: "CHK-2026-005",
+      nomor_penjualan: "SAL-2026-005",
+      nama_pelanggan: "Budi Santoso",
+      nomor_telepon: "081234567890",
+      tanggal: "2026-10-03T01:00:00.000Z",
+      total_amount: 50000,
+      rental_subtotal: 0,
+      rental_discount_amount: 0,
+      manual_discount_amount: 0,
+      loyalty_rental_discount_amount: 0,
+      sale_subtotal: 50000,
+      sale_discount_amount: 0,
+      total_hpp: null,
+      gross_profit: null,
+      amount_paid: 50000,
+      payment_status: "paid",
+      currency_code: "IDR",
+      lines: [{ nama: "Jas Hujan", rincian: null, jumlah: 2, unit_price: 25000, subtotal: 50000 }],
+    });
+
+    expect(html).toContain("@page{size:58mm auto;margin:0}");
+    expect(html).toContain('src="/logo-thermal.png"');
+    expect(html).toContain('<main class="receipt">');
+    expect(html).toContain(".receipt{width:52mm;margin:0 auto;padding:3.5mm 0 5mm}");
+    expect(html).not.toContain("#111827");
+    expect(html).not.toContain("#4b5563");
+    expect(html).not.toContain("#6b7280");
+    expect(html).toContain("color:#000");
+    expect(html).toContain("Budi Santoso");
   });
 
   test("derives the printed tolerance from the persisted rental return deadline", () => {

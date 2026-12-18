@@ -22,6 +22,7 @@ import {
 import { useCurrentUsaha } from "@/app/current-usaha-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FinanceInfoPopover } from "@/components/keuangan/finance-ui";
 import {
   formatFinanceKind,
   formatFinanceSource,
@@ -229,18 +230,42 @@ function FinanceCurrencyCards({ report }: { report: FinanceExportReport }) {
               <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Ringkasan keuangan</p>
               <p className="mt-0.5 text-sm font-bold">{summary.currency_code}</p>
             </div>
-            <Badge variant="secondary" className="rounded-full text-[9px]">
-              {summary.recorded_income_transaction_count + summary.recorded_expense_transaction_count} transaksi
-            </Badge>
+            <div className="flex items-center gap-1">
+              <FinanceInfoPopover label="Informasi arus kas dan pembelian" title="Arus kas bukan laba rugi">
+                Arus kas operasional adalah pemasukan Finance dikurangi kas keluar Finance, bukan laba bersih. Pembelian persediaan mengurangi kas dan menambah nilai stok; HPP baru diakui saat stok terjual. Transfer antar akun tidak dihitung sebagai pemasukan atau biaya usaha.
+              </FinanceInfoPopover>
+              <Badge variant="secondary" className="rounded-full text-[9px]">
+                {summary.recorded_income_transaction_count + summary.recorded_expense_transaction_count} transaksi kas
+              </Badge>
+            </div>
           </div>
+
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <MetricTile label="Pemasukan tercatat" value={money(summary.recorded_income, summary.currency_code)} detail={summary.recorded_income_transaction_count + " transaksi"} />
-            <MetricTile label="Pengeluaran tercatat" value={money(summary.recorded_expense, summary.currency_code)} detail={summary.recorded_expense_transaction_count + " transaksi"} />
-            <MetricTile label="Net operasional" value={money(summary.net_operational_movement, summary.currency_code)} detail="Masuk dikurangi keluar" />
-            <MetricTile label="Pendapatan penyewaan" value={money(summary.rental_income, summary.currency_code)} />
-            <MetricTile label="Penjualan retail" value={money(summary.retail_income, summary.currency_code)} />
-            <MetricTile label="Pembayaran tercatat" value={money(summary.recorded_payment_amount, summary.currency_code)} detail={summary.recorded_payment_count + " baris pembayaran; tidak ditambahkan kembali ke pemasukan"} />
+            <MetricTile label="Kas keluar tercatat" value={money(summary.recorded_expense, summary.currency_code)} detail={summary.recorded_expense_transaction_count + " transaksi"} />
+            <MetricTile label="Arus kas operasional" value={money(summary.net_operational_movement, summary.currency_code)} detail="Pemasukan − kas keluar tercatat" />
+            <MetricTile label="Pembelian & stok" value={money(summary.purchase_cash_out, summary.currency_code)} detail="Kas keluar pembelian" />
+            <MetricTile label="Kas keluar selain pembelian" value={money(summary.other_cash_out, summary.currency_code)} detail="Pengeluaran dan payout lainnya" />
+            <MetricTile label="Pembayaran tercatat" value={money(summary.recorded_payment_amount, summary.currency_code)} detail={summary.recorded_payment_count + " bukti; tidak dihitung dua kali"} />
           </div>
+
+          <div className="mt-3 rounded-xl border border-border/60 bg-background/65 p-3">
+            <div className="mb-2 flex items-center gap-1">
+              <p className="text-[10px] font-bold">Penjualan Retail · HPP</p>
+              <FinanceInfoPopover label="Informasi HPP retail" title="Cara membaca HPP retail">
+                Omzet dan HPP dihitung dari penjualan berstatus selesai. HPP memakai snapshot biaya saat barang keluar dari stok. Baris tanpa biaya yang diketahui tidak dianggap nol dan tidak dimasukkan ke laba kotor terhitung. Bonus promo ditampilkan sebagai biaya terpisah.
+              </FinanceInfoPopover>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <MetricTile label="Omzet penjualan selesai" value={money(summary.retail_gross_sales, summary.currency_code)} />
+              <MetricTile label="HPP diketahui" value={money(summary.retail_known_hpp, summary.currency_code)} />
+              <MetricTile label="Laba kotor terhitung" value={money(summary.retail_gross_profit_known, summary.currency_code)} detail="Hanya baris dengan HPP tersedia" />
+              <MetricTile label="Cakupan HPP" value={summary.retail_hpp_coverage_pct == null ? "—" : summary.retail_hpp_coverage_pct.toLocaleString("id-ID") + "%"} detail="Berdasarkan omzet" />
+              <MetricTile label="Omzet tanpa HPP" value={money(summary.retail_hpp_unknown_revenue, summary.currency_code)} />
+              <MetricTile label="HPP barang bonus" value={money(summary.retail_bonus_hpp_cost, summary.currency_code)} detail={summary.retail_bonus_hpp_unknown_lines + " baris bonus tanpa HPP"} />
+            </div>
+          </div>
+
         </div>
       ))}
     </section>
@@ -289,8 +314,8 @@ function FinanceActivity({ report }: { report: FinanceExportReport }) {
       <div className={dashboardSurface + " " + dashboardPadding}>
         <SectionHeader
           icon={Wallet}
-          title="Pengeluaran per Kategori"
-          description="Rekap pengeluaran tercatat, dikelompokkan per mata uang."
+          title="Kas Keluar per Kategori"
+          description="Rincian kas keluar tercatat, termasuk pembelian persediaan."
           count={report.expenseByCategoryCurrency.length + " kategori"}
         />
         <div className="mt-3 space-y-1">
@@ -311,9 +336,10 @@ function FinanceActivity({ report }: { report: FinanceExportReport }) {
 }
 
 function RetailAndPurchasing({ report }: { report: FinanceExportReport }) {
-  const sales = [...report.retailSales].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5);
+  const completedSales = report.retailSales.filter((sale) => sale.status === "completed");
+  const sales = [...completedSales].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5);
   const purchases = [...report.purchases].sort((a, b) => b.tanggal_pembelian.localeCompare(a.tanggal_pembelian)).slice(0, 5);
-  const soldQuantity = report.retailSales.reduce((total, sale) => total + sale.quantity, 0);
+  const soldQuantity = completedSales.reduce((total, sale) => total + sale.quantity, 0);
   const receivedQuantity = report.purchases.reduce((total, purchase) => total + purchase.received_quantity, 0);
 
   return (
@@ -322,13 +348,13 @@ function RetailAndPurchasing({ report }: { report: FinanceExportReport }) {
         <SectionHeader
           icon={ShoppingBag}
           title="Penjualan Retail"
-          description="Struk penjualan, status pembayaran, dan keterlacakan HPP."
-          count={report.retailSales.length + " struk"}
+          description="Penjualan selesai, omzet, HPP yang diketahui, dan margin kotor terhitung."
+          count={completedSales.length + " struk selesai"}
           action={<Link to={paths.penjualan} className="shrink-0 text-[9px] font-semibold text-primary">Buka penjualan <ChevronRight className="inline size-3" /></Link>}
         />
         <div className="mt-2 grid grid-cols-2 gap-2">
-          <MetricTile label="Struk penjualan" value={String(report.retailSales.length)} />
-          <MetricTile label="Kuantitas terjual" value={soldQuantity.toLocaleString("id-ID")} detail="Akumulasi semua item" />
+          <MetricTile label="Struk selesai" value={String(completedSales.length)} />
+          <MetricTile label="Kuantitas terjual" value={soldQuantity.toLocaleString("id-ID")} detail="Hanya penjualan selesai" />
         </div>
         <div className="mt-2 space-y-1">
           {sales.length ? sales.map((sale) => (
@@ -345,9 +371,11 @@ function RetailAndPurchasing({ report }: { report: FinanceExportReport }) {
                 <span className="font-bold tabular-nums">{money(sale.total_amount, sale.currency_code)}</span>
               </div>
               {sale.hpp_unknown_lines > 0 ? (
-                <p className="mt-1 text-[8px] text-amber-700 dark:text-amber-400">HPP belum lengkap pada {sale.hpp_unknown_lines} rincian.</p>
+                <p className="mt-1 text-[8px] text-amber-700 dark:text-amber-400">
+                  HPP belum lengkap pada {sale.hpp_unknown_lines} rincian · laba kotor diketahui {money(sale.gross_profit_known, sale.currency_code)}.
+                </p>
               ) : sale.gross_profit != null ? (
-                <p className="mt-1 text-[8px] text-muted-foreground">Margin kotor tercatat: {money(sale.gross_profit, sale.currency_code)}</p>
+                <p className="mt-1 text-[8px] text-muted-foreground">Laba kotor terhitung: {money(sale.gross_profit, sale.currency_code)}</p>
               ) : null}
             </div>
           )) : <EmptyRows>Belum ada penjualan retail pada periode ini.</EmptyRows>}
@@ -362,6 +390,12 @@ function RetailAndPurchasing({ report }: { report: FinanceExportReport }) {
           count={report.purchases.length + " dokumen"}
           action={<Link to={paths.pembelian} className="shrink-0 text-[9px] font-semibold text-primary">Buka pembelian <ChevronRight className="inline size-3" /></Link>}
         />
+        <div className="mt-2 flex items-center gap-1 text-[9px] text-muted-foreground">
+          Pembelian stok dicatat sebagai kas keluar dan nilai persediaan, bukan HPP sampai barang terjual.
+          <FinanceInfoPopover label="Informasi pembelian dan persediaan" title="Pembelian bukan HPP penjualan">
+            Kas keluar pembelian mengikuti transaksi pembayaran. Nilai stok diterima mengikuti bukti penerimaan barang. Ketika barang dijual, sistem mengambil biaya rata-rata stok atau biaya perolehan unit untuk snapshot HPP. Jangan menjumlahkan kas keluar pembelian dan HPP sebagai dua biaya untuk barang yang sama.
+          </FinanceInfoPopover>
+        </div>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <MetricTile label="Dokumen pembelian" value={String(report.purchases.length)} />
           <MetricTile label="Unit diterima" value={receivedQuantity.toLocaleString("id-ID")} detail="Dari bukti penerimaan" />
@@ -456,6 +490,44 @@ function PromotionUsage({ report }: { report: FinanceExportReport }) {
   );
 }
 
+function RentalAssetCostReadiness({ report }: { report: FinanceExportReport }) {
+  const coverage = report.rentalAssetCostCoverage;
+  const coveragePct = coverage.total_units > 0
+    ? (coverage.units_with_acquisition_cost / coverage.total_units) * 100
+    : null;
+  const incomplete = coverage.units_without_acquisition_cost > 0;
+
+  return (
+    <section className={dashboardSurface + " " + dashboardPadding}>
+      <div className="flex items-center gap-1">
+        <SectionHeader
+          icon={TentTree}
+          title="Kesiapan Biaya Aset Rental"
+          description="Snapshot perlengkapan rental aktif pada saat laporan dimuat."
+          count={coverage.total_units + " unit"}
+        />
+        <FinanceInfoPopover label="Informasi biaya aset rental" title="Mengapa HPP rental belum dihitung?">
+          Perlengkapan rental dipakai berulang. Harga perolehan perlu tercatat per unit, lalu biaya dialokasikan dengan kebijakan masa manfaat, nilai residu, atau metode berbasis pemakaian. Sampai kebijakan tersebut ditetapkan dan data perolehan lengkap, sistem tidak mengarang HPP per penyewaan.
+        </FinanceInfoPopover>
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <MetricTile label="Unit dengan biaya" value={coverage.units_with_acquisition_cost.toLocaleString("id-ID")} />
+        <MetricTile label="Unit tanpa biaya" value={coverage.units_without_acquisition_cost.toLocaleString("id-ID")} />
+        <MetricTile label="Cakupan biaya" value={coveragePct == null ? "—" : coveragePct.toLocaleString("id-ID", { maximumFractionDigits: 2 }) + "%"} />
+      </div>
+      {incomplete ? (
+        <p className="mt-2 rounded-lg border border-amber-200/70 bg-amber-50/60 px-3 py-2 text-[9px] leading-4 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/15 dark:text-amber-300">
+          HPP/penyusutan rental belum dapat dihitung secara andal. {coverage.units_without_acquisition_cost.toLocaleString("id-ID")} unit belum memiliki harga perolehan.
+        </p>
+      ) : (
+        <p className="mt-2 text-[9px] leading-4 text-muted-foreground">
+          Dasar biaya perolehan tersedia untuk seluruh unit rental aktif. Alokasi biaya rental tetap memerlukan kebijakan masa manfaat atau pemakaian.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function FinanceReportContent({ report }: { report: FinanceExportReport }) {
   return (
     <div className="space-y-3.5">
@@ -467,9 +539,10 @@ function FinanceReportContent({ report }: { report: FinanceExportReport }) {
       ) : null}
       <FinanceActivity report={report} />
       <RetailAndPurchasing report={report} />
+      <RentalAssetCostReadiness report={report} />
       <PromotionUsage report={report} />
       <p className="px-1 text-[9px] leading-4 text-muted-foreground">
-        Sumber laporan: transaksi Finance, penjualan retail, pembelian, penerimaan stok, dan penggunaan promo. Pembayaran ditampilkan sebagai rincian pendukung, bukan ditambahkan kembali ke pemasukan.
+        Sumber laporan: transaksi Finance, penjualan selesai, HPP snapshot, pembelian, penerimaan stok, biaya aset rental, dan penggunaan promo. Pembayaran ditampilkan sebagai rincian pendukung, bukan ditambahkan kembali ke pemasukan.
       </p>
     </div>
   );

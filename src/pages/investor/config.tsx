@@ -128,7 +128,7 @@ export function InvestorConfigPage() {
         setSelectedOperatorId("");
       }
       setPercentage("");
-      setReserve("");
+      setReserve("0");
       setPeriodStartDay(1);
       setPeriodEndDay(30);
     }
@@ -292,7 +292,7 @@ export function InvestorConfigPage() {
         <section className="mb-3">
           <h1 className="text-[19px] font-bold tracking-tight text-slate-950 sm:text-[23px]">Konfigurasi Investor</h1>
           <p className="mt-1 text-[10px] leading-4 text-slate-500 sm:text-xs">
-            Atur persentase bagi hasil, cadangan operasional, dan periode efektif tanpa mengubah fakta Finance.
+            Atur persentase hasil, penanggung jawab, dan periode efektif. Saldo minimum dikelola terpisah dari Akun Uang.
           </p>
         </section>
 
@@ -461,7 +461,7 @@ export function InvestorConfigPage() {
 
           <Card className="rounded-[20px] border-slate-200/80 bg-white shadow-[0_4px_16px_rgba(30,68,57,.04)]">
             <CardContent className="p-3.5 sm:p-4">
-              <p className="text-[13px] font-bold text-slate-900">Cadangan Operasional</p>
+              <p className="text-[13px] font-bold text-slate-900">Saldo Minimum Operasional</p>
               <div className="mt-3">
                 <Label htmlFor="reserve-type" className="text-[9px] text-slate-500">Tipe Cadangan</Label>
                 <div className="relative mt-1">
@@ -482,12 +482,16 @@ export function InvestorConfigPage() {
                     step="1000"
                     type="number"
                     value={reserve}
-                    onChange={(event) => setReserve(event.target.value)}
-                    className="h-9 border-0 px-0 text-[15px] font-bold shadow-none focus-visible:ring-0"
+                    readOnly
+                    aria-describedby="reserve-amount-help"
+                    className="h-9 border-0 bg-muted/30 px-0 text-[15px] font-bold shadow-none focus-visible:ring-0"
                   />
                 </div>
               </div>
-              <p className="mt-2 text-[9px] leading-4 text-slate-400">Saldo minimum yang harus tersisa di akun usaha setelah periode ditutup.</p>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <p id="reserve-amount-help" className="min-w-0 text-[9px] leading-4 text-slate-400">Nilai hanya untuk referensi. Pengaturan saldo minimum tersedia di Akun Uang.</p>
+                <Link to={paths.keuangan + "/akun"} className="shrink-0 text-[9px] font-semibold text-primary underline underline-offset-2">Atur</Link>
+              </div>
             </CardContent>
           </Card>
 

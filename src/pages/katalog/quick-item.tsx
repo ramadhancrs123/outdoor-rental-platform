@@ -407,10 +407,10 @@ export function CatalogQuickItem() {
       }
       if (!variantMode) {
         if (!Number.isFinite(Number(salePrice)) || Number(salePrice) <= 0) return "Harga jual harus lebih dari nol.";
-        if (saleInventoryMode === "untracked" && (!saleCost.trim() || !Number.isFinite(Number(saleCost)) || Number(saleCost) < 0)) return "HPP per unit wajib diisi nol atau lebih untuk barang tanpa stok.";
+        if (saleInventoryMode === "untracked" && (!saleCost.trim() || !Number.isFinite(Number(saleCost)) || Number(saleCost) < 0)) return "Harga pokok per unit wajib diisi nol atau lebih untuk barang tanpa stok.";
         if (saleInventoryMode === "quantity" && (!Number.isInteger(Number(quantity)) || Number(quantity) < 0)) return "Stok awal harus berupa angka bulat nol atau lebih.";
-        if (saleInventoryMode === "quantity" && Number(quantity) > 0 && (!saleCost.trim() || !Number.isFinite(Number(saleCost)) || Number(saleCost) < 0)) return "HPP per unit wajib diisi untuk stok awal yang sudah tersedia.";
-        if (saleInventoryMode === "quantity" && saleCost.trim() && (!Number.isFinite(Number(saleCost)) || Number(saleCost) < 0)) return "HPP per unit tidak boleh negatif.";
+        if (saleInventoryMode === "quantity" && Number(quantity) > 0 && (!saleCost.trim() || !Number.isFinite(Number(saleCost)) || Number(saleCost) < 0)) return "Harga pokok per unit wajib diisi untuk stok awal yang sudah tersedia.";
+        if (saleInventoryMode === "quantity" && saleCost.trim() && (!Number.isFinite(Number(saleCost)) || Number(saleCost) < 0)) return "Harga pokok per unit tidak boleh negatif.";
         if (saleInventoryMode === "serialized" && (!Number.isInteger(Number(quantity)) || Number(quantity) < 0)) {
           return "Jumlah unit awal harus berupa angka bulat nol atau lebih.";
         }
@@ -426,7 +426,7 @@ export function CatalogQuickItem() {
         (saleInventoryMode === "quantity" && Number(row.quantity) > 0 && (!row.cost.trim() || !Number.isFinite(Number(row.cost)) || Number(row.cost) < 0)) ||
         (saleInventoryMode === "quantity" && row.cost.trim() && (!Number.isFinite(Number(row.cost)) || Number(row.cost) < 0)) ||
         (saleInventoryMode === "serialized" && (!Number.isInteger(Number(row.quantity)) || Number(row.quantity) < 0))
-      )) return "Lengkapi atribut, harga jual, stok awal, dan HPP bila stok awal lebih dari nol.";
+      )) return "Lengkapi pilihan, harga jual, stok awal, dan harga pokok bila stok awal lebih dari nol.";
       return null;
     }
 
@@ -644,7 +644,7 @@ export function CatalogQuickItem() {
           <p className="text-sm font-medium text-primary">Katalog</p>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Tambah Barang</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Pilih penggunaan barang, lalu lengkapi informasi yang diperlukan.
+            Pilih apakah barang disewakan atau dijual.
           </p>
         </div>
       </header>
@@ -662,13 +662,13 @@ export function CatalogQuickItem() {
       )}
 
       <Card className="overflow-hidden rounded-2xl border-primary/20 shadow-none">
-        <CardHeader className="p-4 pb-2 sm:p-5 sm:pb-3"><CardTitle className="text-base sm:text-lg">Jenis Barang</CardTitle><p className="mt-1 text-xs text-muted-foreground">Pilih satu penggunaan utama untuk barang ini.</p></CardHeader>
+        <CardHeader className="p-4 pb-2 sm:p-5 sm:pb-3"><CardTitle className="text-base sm:text-lg">Jenis Barang</CardTitle><p className="mt-1 text-xs text-muted-foreground">Pilih penggunaan barang.</p></CardHeader>
         <CardContent className="grid grid-cols-2 gap-2 p-4 pt-1 sm:p-5 sm:pt-2">
           <button type="button" onClick={() => { setChannelMode("rental"); setAdvancedMode(false); }} aria-pressed={channelMode === "rental"} className={`rounded-xl border p-3 text-left transition ${channelMode === "rental" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-background hover:bg-muted/40"}`}>
-            <span className="block text-sm font-semibold">Sewa</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Unit fisik untuk operasional rental.</span>
+            <span className="block text-sm font-semibold">Sewa</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Untuk barang yang disewakan.</span>
           </button>
           <button type="button" onClick={() => { setChannelMode("sale"); setAdvancedMode(false); }} aria-pressed={channelMode === "sale"} className={`rounded-xl border p-3 text-left transition ${channelMode === "sale" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-background hover:bg-muted/40"}`}>
-            <span className="block text-sm font-semibold">Jual</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Barang tersedia untuk transaksi POS.</span>
+            <span className="block text-sm font-semibold">Jual</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Untuk barang yang dijual.</span>
           </button>
         </CardContent>
       </Card>
@@ -684,7 +684,7 @@ export function CatalogQuickItem() {
             <ChevronDown className="hidden size-4 text-muted-foreground sm:block" />
           </div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground sm:text-sm">
-            Tambah foto untuk memudahkan identifikasi.
+            Foto membantu admin mengenali barang.
           </p>
         </CardHeader>
         <CardContent className="p-4 pt-1 sm:p-6 sm:pt-2">
@@ -792,7 +792,7 @@ export function CatalogQuickItem() {
             <Textarea
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              placeholder="Jelaskan barang, spesifikasi penting, atau informasi yang perlu dipahami admin dan penyewa."
+              placeholder="Tuliskan spesifikasi atau keterangan penting barang."
               className="min-h-20 rounded-xl sm:min-h-24"
               rows={3}
             />
@@ -811,7 +811,7 @@ export function CatalogQuickItem() {
         <CardHeader className="flex flex-row items-center justify-between p-4 pb-2 sm:p-6 sm:pb-3">
           <div>
             <CardTitle className="text-base sm:text-lg">Pengaturan Sewa</CardTitle>
-            <p className="mt-1 text-xs text-muted-foreground sm:text-sm">Tarif dasar dan durasi sewa barang.</p>
+            <p className="mt-1 text-xs text-muted-foreground sm:text-sm">Atur harga dan lama penyewaan.</p>
           </div>
           <ChevronDown className="size-4 text-muted-foreground" />
         </CardHeader>
@@ -883,26 +883,26 @@ export function CatalogQuickItem() {
             <div className="grid gap-1.5">
               <label className="text-xs font-semibold sm:text-sm">Jumlah Unit Fisik</label>
               <Input type="number" min="1" step="1" inputMode="numeric" value={quantity} onChange={(event) => setQuantity(event.target.value)} className="h-10 rounded-xl sm:h-11" />
-              <span className="text-[11px] text-muted-foreground">Setiap unit tetap dapat dilacak satu per satu di Inventaris.</span>
+              <span className="text-[11px] text-muted-foreground">Setiap unit dicatat satu per satu melalui Inventaris.</span>
             </div>
           ) : null}
         </CardContent>
       </Card>
       </> ) : (
         <Card className="overflow-hidden rounded-2xl border-border/70 shadow-none">
-          <CardHeader className="p-4 pb-2 sm:p-6 sm:pb-3"><CardTitle className="text-base sm:text-lg">Pengaturan Penjualan</CardTitle><p className="mt-1 text-xs text-muted-foreground">Tentukan harga jual dan cara pencatatan persediaan.</p></CardHeader>
+          <CardHeader className="p-4 pb-2 sm:p-6 sm:pb-3"><CardTitle className="text-base sm:text-lg">Pengaturan Penjualan</CardTitle><p className="mt-1 text-xs text-muted-foreground">Atur harga jual dan pencatatan stok.</p></CardHeader>
           <CardContent className="space-y-3 p-4 pt-1 sm:p-6 sm:pt-2">
             <div className="grid gap-2 sm:grid-cols-3">
-              <button type="button" onClick={() => setSaleInventoryMode("serialized")} aria-pressed={saleInventoryMode === "serialized"} className={`rounded-xl border p-3 text-left transition ${saleInventoryMode === "serialized" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-background hover:bg-muted/40"}`}><span className="block text-sm font-semibold">Unit fisik</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Setiap unit dibuat per baris, berkode dan dapat dilacak satu per satu.</span></button>
-              <button type="button" onClick={() => setSaleInventoryMode("quantity")} aria-pressed={saleInventoryMode === "quantity"} className={`rounded-xl border p-3 text-left transition ${saleInventoryMode === "quantity" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-background hover:bg-muted/40"}`}><span className="block text-sm font-semibold">Stok kuantitas</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Satu saldo angka per barang/varian. Pembelian menambah, penjualan mengurangi.</span></button>
-              <button type="button" onClick={() => setSaleInventoryMode("untracked")} aria-pressed={saleInventoryMode === "untracked"} className={`rounded-xl border p-3 text-left transition ${saleInventoryMode === "untracked" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-background hover:bg-muted/40"}`}><span className="block text-sm font-semibold">Tanpa stok</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Tidak memiliki saldo persediaan; transaksi tetap mencatat jumlah dan HPP.</span></button>
+              <button type="button" onClick={() => setSaleInventoryMode("serialized")} aria-pressed={saleInventoryMode === "serialized"} className={`rounded-xl border p-3 text-left transition ${saleInventoryMode === "serialized" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-background hover:bg-muted/40"}`}><span className="block text-sm font-semibold">Unit fisik</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Setiap unit dicatat dan dapat dilacak satu per satu.</span></button>
+              <button type="button" onClick={() => setSaleInventoryMode("quantity")} aria-pressed={saleInventoryMode === "quantity"} className={`rounded-xl border p-3 text-left transition ${saleInventoryMode === "quantity" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-background hover:bg-muted/40"}`}><span className="block text-sm font-semibold">Stok jumlah</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Stok dicatat sebagai jumlah. Pembelian menambah dan penjualan mengurangi.</span></button>
+              <button type="button" onClick={() => setSaleInventoryMode("untracked")} aria-pressed={saleInventoryMode === "untracked"} className={`rounded-xl border p-3 text-left transition ${saleInventoryMode === "untracked" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-background hover:bg-muted/40"}`}><span className="block text-sm font-semibold">Tanpa stok</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Tidak menyimpan saldo stok. Jumlah transaksi tetap dicatat.</span></button>
             </div>
             {!variantMode ? <label className="grid gap-1.5 text-xs font-semibold sm:text-sm">Harga Jual (IDR)<Input type="number" min="1" step="1000" inputMode="numeric" value={salePrice} onChange={(event) => setSalePrice(event.target.value)} className="h-10 rounded-xl sm:h-11" placeholder="Contoh: 150000" /></label> : <div className="rounded-xl border bg-muted/20 px-3 py-2.5 text-xs text-muted-foreground">Harga jual diatur pada setiap pilihan barang.</div>}
-            {saleInventoryMode !== "serialized" && !variantMode ? <label className="grid gap-1.5 text-xs font-semibold sm:text-sm">{saleInventoryMode === "quantity" ? "HPP Stok Awal per Unit (IDR)" : "HPP per Unit (IDR)"}<Input type="number" min="0" step="500" inputMode="numeric" value={saleCost} onChange={(event) => setSaleCost(event.target.value)} className="h-10 rounded-xl sm:h-11" placeholder="Contoh: 20000" /><span className="text-[11px] font-normal text-muted-foreground">{saleInventoryMode === "quantity" ? "Wajib diisi bila stok awal lebih dari nol. Jika stok awal 0, HPP mengikuti penerimaan pembelian pertama." : "Biaya isi ulang/pengadaan per unit untuk menghitung laba penjualan."}</span></label> : null}
+            {saleInventoryMode !== "serialized" && !variantMode ? <label className="grid gap-1.5 text-xs font-semibold sm:text-sm">{saleInventoryMode === "quantity" ? "Modal Stok Awal per Unit (IDR)" : "Modal per Unit (IDR)"}<Input type="number" min="0" step="500" inputMode="numeric" value={saleCost} onChange={(event) => setSaleCost(event.target.value)} className="h-10 rounded-xl sm:h-11" placeholder="Contoh: 20000" /><span className="text-[11px] font-normal text-muted-foreground">{saleInventoryMode === "quantity" ? "Wajib diisi jika stok awal lebih dari nol. Jika stok awal nol, harga pokok mengikuti pembelian berikutnya." : "Modal barang per unit untuk menghitung laba penjualan."}</span></label> : null}
             {saleInventoryMode === "serialized" || saleInventoryMode === "quantity" ? <>
-              {!variantMode ? <label className="grid gap-1.5 text-xs font-semibold sm:text-sm">{saleInventoryMode === "quantity" ? "Stok Awal" : "Jumlah Unit Awal"}<Input type="number" min="0" step="1" inputMode="numeric" value={quantity} onChange={(event) => setQuantity(event.target.value)} className="h-10 rounded-xl sm:h-11" /><span className="text-[11px] font-normal text-muted-foreground">{saleInventoryMode === "quantity" ? "Dicatat sebagai satu saldo angka, bukan dibuatkan baris unit fisik." : "Isi 0 bila stok akan ditambahkan melalui Pembelian."}</span></label> : null}
+              {!variantMode ? <label className="grid gap-1.5 text-xs font-semibold sm:text-sm">{saleInventoryMode === "quantity" ? "Stok Awal" : "Jumlah Unit Awal"}<Input type="number" min="0" step="1" inputMode="numeric" value={quantity} onChange={(event) => setQuantity(event.target.value)} className="h-10 rounded-xl sm:h-11" /><span className="text-[11px] font-normal text-muted-foreground">{saleInventoryMode === "quantity" ? "Dicatat sebagai jumlah stok, bukan unit satu per satu." : "Isi 0 jika stok akan dicatat melalui menu Pembelian."}</span></label> : null}
               {saleInventoryMode === "serialized" ? <div className="grid gap-1.5"><label className="text-xs font-semibold sm:text-sm">Lokasi Penyimpanan</label>{locationSelection.selectionRequired ? <Select value={locationId ?? ""} onValueChange={setLocationId}><SelectTrigger className="h-10 rounded-xl sm:h-11"><SelectValue placeholder="Pilih lokasi" /></SelectTrigger><SelectContent>{(locations.data ?? []).map((location) => <SelectItem key={location.lokasi_id} value={location.lokasi_id}>{location.nama}</SelectItem>)}</SelectContent></Select> : locations.data?.length === 1 ? <div className="flex h-10 items-center justify-between rounded-xl border bg-muted/30 px-3.5 text-sm sm:h-11"><span>{locations.data[0].nama}</span><Badge variant="secondary" className="rounded-full">Otomatis</Badge></div> : <p className="rounded-xl border border-dashed px-3.5 py-3 text-xs leading-5 text-muted-foreground">Lokasi dapat ditentukan kemudian.</p>}</div> : null}
-            </> : <div className="rounded-xl border border-dashed bg-muted/15 px-3 py-2.5 text-xs leading-5 text-muted-foreground">Tidak ada saldo persediaan yang dibuat atau dikurangi saat transaksi. Contoh: isi ulang LPG, tabung tetap kembali kepada pelanggan.</div>}
+            </> : <div className="rounded-xl border border-dashed bg-muted/15 px-3 py-2.5 text-xs leading-5 text-muted-foreground">Stok tidak bertambah atau berkurang saat transaksi. Contoh: isi ulang LPG dengan tabung yang tetap dikembalikan kepada pelanggan.</div>}
           </CardContent>
         </Card>
       )}
@@ -911,7 +911,7 @@ export function CatalogQuickItem() {
         <CardHeader className="flex flex-row items-start justify-between gap-3 p-4 pb-2 sm:p-6 sm:pb-3">
           <div>
             <CardTitle className="text-base sm:text-lg">Variasi Barang</CardTitle>
-            <p className="mt-1 text-xs leading-5 font-normal text-muted-foreground sm:text-sm">Pilih pembeda dan informasi yang diperlukan untuk setiap pilihan barang.</p>
+            <p className="mt-1 text-xs leading-5 font-normal text-muted-foreground sm:text-sm">Tentukan pilihan seperti warna, ukuran, atau kapasitas.</p>
           </div>
             <div className="flex rounded-xl border bg-muted/30 p-1">
               <Button type="button" size="sm" variant={!variantMode ? "secondary" : "ghost"} className="rounded-lg" onClick={() => setVariantMode(false)}>Tidak</Button>
@@ -947,7 +947,7 @@ export function CatalogQuickItem() {
                 </Button>
               </div>
               <p className="text-[11px] leading-5 text-muted-foreground">
-                Pilih minimal satu pembeda: warna, kapasitas/ukuran, atau seri. Catatan bersifat opsional.
+                Pilih minimal satu pembeda. Catatan tambahan bersifat opsional.
               </p>
             </div>
 
@@ -958,7 +958,7 @@ export function CatalogQuickItem() {
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-semibold">Pilihan {index + 1}</p>
-                      <p className="text-[11px] text-muted-foreground">{channelMode === "rental" ? "Unit fisik dibuat sesuai jumlah." : saleInventoryMode === "untracked" ? "Pilihan tanpa pencatatan stok." : saleInventoryMode === "quantity" ? "Saldo kuantitas disimpan sebagai angka." : "Unit fisik tercatat sesuai jumlah awal."}</p>
+                      <p className="text-[11px] text-muted-foreground">{channelMode === "rental" ? "Unit dicatat sesuai jumlah." : saleInventoryMode === "untracked" ? "Pilihan tanpa pencatatan stok." : saleInventoryMode === "quantity" ? "Stok dicatat sebagai jumlah." : "Unit dicatat sesuai jumlah awal."}</p>
                     </div>
                     <Button
                       type="button"
@@ -1031,7 +1031,7 @@ export function CatalogQuickItem() {
                       />
                     </label>
                     {channelMode === "sale" && saleInventoryMode !== "serialized" ? <label className="grid gap-1">
-                      <span className="text-[10px] font-semibold text-muted-foreground">{saleInventoryMode === "quantity" ? "HPP stok awal / unit (IDR)" : "HPP per unit (IDR)"}</span>
+                      <span className="text-[10px] font-semibold text-muted-foreground">{saleInventoryMode === "quantity" ? "Modal stok awal / unit (IDR)" : "Modal per unit (IDR)"}</span>
                       <Input type="number" min="0" step="500" inputMode="numeric" value={row.cost}
                         onChange={(event) => {
                           const value = event.target.value;
@@ -1077,7 +1077,7 @@ export function CatalogQuickItem() {
                     ))}
                     {channelMode === "rental" || saleInventoryMode === "serialized" || saleInventoryMode === "quantity" ? <th className="px-3 py-3 font-medium">{channelMode === "rental" ? "Jumlah unit" : saleInventoryMode === "quantity" ? "Stok awal (angka)" : "Stok awal (unit fisik)"}</th> : null}
                     <th className="px-3 py-3 font-medium">{channelMode === "rental" ? "Harga Sewa" : "Harga Jual"}</th>
-                    {channelMode === "sale" && saleInventoryMode !== "serialized" ? <th className="px-3 py-3 font-medium">{saleInventoryMode === "quantity" ? "HPP stok awal / unit" : "HPP per unit"}</th> : null}
+                    {channelMode === "sale" && saleInventoryMode !== "serialized" ? <th className="px-3 py-3 font-medium">{saleInventoryMode === "quantity" ? "Modal stok awal / unit" : "Modal per unit"}</th> : null}
                     {includeNote ? <th className="min-w-52 px-3 py-3 font-medium">Catatan</th> : null}
                     <th className="min-w-52 px-3 py-3 font-medium">Foto varian</th>
                     <th className="w-12 px-2 py-3" />
@@ -1191,7 +1191,7 @@ export function CatalogQuickItem() {
             </Button>
 
             <div className="flex flex-col gap-1 rounded-2xl bg-muted/30 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-              <span className="text-muted-foreground">{channelMode === "sale" && saleInventoryMode === "untracked" ? "Pilihan barang" : channelMode === "sale" && saleInventoryMode === "quantity" ? "Total stok kuantitas" : "Total unit fisik"}</span>
+              <span className="text-muted-foreground">{channelMode === "sale" && saleInventoryMode === "untracked" ? "Pilihan barang" : channelMode === "sale" && saleInventoryMode === "quantity" ? "Total stok" : "Total unit fisik"}</span>
               <strong>{channelMode === "sale" && saleInventoryMode === "untracked" ? variants.length + " pilihan" : variantUnitTotal + (channelMode === "sale" && saleInventoryMode === "quantity" ? " stok" : " unit")}</strong>
             </div>
           </CardContent>
@@ -1210,7 +1210,7 @@ export function CatalogQuickItem() {
             <div className="min-w-0">
               <CardTitle className="text-base sm:text-lg">Kontrol Lanjutan</CardTitle>
               <p className="mt-1 text-xs leading-5 font-normal text-muted-foreground sm:text-sm">
-                Lengkapi data fisik per unit sekarang bila diperlukan.
+                Tambahkan nomor seri dan tanggal diperoleh bila diperlukan.
               </p>
             </div>
             <Switch
@@ -1228,7 +1228,7 @@ export function CatalogQuickItem() {
                 <strong>{physicalUnitCount} unit</strong>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
-                Nomor seri bersifat opsional. Sistem tetap membuat kode unit operasional sendiri.
+                Nomor seri boleh dikosongkan. Setiap unit tetap memiliki kode pencatatan.
               </p>
             </div>
 
@@ -1304,7 +1304,7 @@ export function CatalogQuickItem() {
           <div className="text-sm">
             <p className="font-medium">Siap ditambahkan?</p>
             <p className="text-muted-foreground">
-              Produk, tarif, unit fisik, QR, histori, dan audit dibuat dalam satu transaksi.
+              Informasi barang dan unit akan tersimpan pada Katalog dan Inventaris.
             </p>
           </div>
           <Button className="h-11 rounded-xl sm:min-w-44" disabled={submitDisabled} onClick={() => mutation.mutate()}>

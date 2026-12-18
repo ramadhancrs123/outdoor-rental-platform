@@ -1,9 +1,6 @@
 import { supabase } from "@/app/providers/supabase/client";
-import {
-  calculateRentalLateFee,
-  listRentals,
-} from "@/features/penyewaan/service";
-import type { RentalLateFeeAssessment, RentalListItem } from "@/features/penyewaan/types";
+import { localDateBoundaryIso } from "@/features/penyewaan/service";
+import type { RentalLateFeeAssessment, RentalListItem, RentalListLineSummary } from "@/features/penyewaan/types";
 import { localDateTimeToUtcIso } from "@/features/keuangan/utils";
 import { getInvestorStakeholderHistory } from "@/features/investor/service";
 import type {
@@ -43,7 +40,6 @@ import type {
 
 const EXPORT_ROW_LIMIT = 10000;
 const REPORT_PAGE_SIZE = 200;
-const RENTAL_PAGE_SIZE = 100;
 
 const RENTAL_STATUS_LABELS: Record<string, string> = {
   draft: "Draf",
@@ -116,6 +112,8 @@ export function formatFinanceKind(kind: string) {
     investor_self_transfer: "Pemindahan saldo investor",
     investor_account_transfer: "Transfer akun investor",
     cash_segregation: "Pemisahan kas",
+    sales_payment: "Pembayaran penjualan retail",
+    transfer: "Transfer internal",
   };
   return (labels[normalized] ?? normalized.replace(/_/g, " ")) || "Tidak diketahui";
 }
@@ -125,6 +123,8 @@ export function formatFinanceSource(sourceType: string | null | undefined) {
   const labels: Record<string, string> = {
     purchase: "Pembelian",
     pembelian: "Pembelian",
+    sale: "Penjualan retail",
+    sales: "Penjualan retail",
     rental: "Penyewaan",
     penyewaan: "Penyewaan",
     reservation: "Reservasi",
@@ -136,7 +136,7 @@ export function formatFinanceSource(sourceType: string | null | undefined) {
     operator_withdrawal: "Penarikan pengelola",
     operator_withdrawal_payout: "Pencairan pengelola",
     investor_entitlement_transfer: "Alih hak alokasi investor",
-    stakeholder_cash_segregation: "Pemisahan kas stakeholder",
+    stakeholder_cash_segregation: "Pemisahan kas pemilik",
     finance_correction: "Koreksi keuangan",
     manual: "Manual",
     operational: "Operasional",
@@ -180,8 +180,24 @@ export type FinanceCurrencySummary = {
   recorded_expense_transaction_count: number;
   recorded_payment_amount: number;
   recorded_payment_count: number;
+  purchase_cash_out: number;
+  other_cash_out: number;
+  retail_gross_sales: number;
+  retail_known_hpp: number;
+  retail_gross_profit_known: number;
+  retail_hpp_unknown_revenue: number;
+  retail_hpp_coverage_pct: number | null;
+  retail_bonus_hpp_cost: number;
+  retail_bonus_hpp_unknown_lines: number;
   reversal_income_in_period: number;
   reversal_expense_in_period: number;
+};
+
+export type RentalAssetCostCoverage = {
+  total_units: number;
+  units_with_acquisition_cost: number;
+  units_without_acquisition_cost: number;
+  known_acquisition_cost_value: number;
 };
 
 export type FinanceExpenseBreakdown = {
@@ -340,6 +356,7 @@ export type FinanceExportReport = {
   purchaseReceipts: FinanceExportReceipt[];
   purchaseReceiptLines: FinanceExportReceiptLine[];
   promotionUsage: FinanceExportPromotionUse[];
+  rentalAssetCostCoverage: RentalAssetCostCoverage;
 };
 
 export type RentalExportPayment = {
@@ -908,6 +925,44 @@ async function loadFinanceOperationalExports(
     );
   }
 
+  // Rental assets need an acquisition-cost basis before rental margin or
+  // depreciation can be reported. This is a current asset snapshot, not a
+  // period expense or an HPP allocation per rental.
+  const rentableProductRows = await readCompleteRows("katalog perlengkapan rental", async (offset) => {
+    const result = await supabase
+      .from("barang")
+      .select("barang_id", { count: "exact" })
+      .eq("usaha_id", usahaId)
+      .eq("status", "active")
+      .eq("is_rentable", true)
+      .order("barang_id", { ascending: true })
+      .range(offset, offset + REPORT_PAGE_SIZE - 1);
+    if (result.error) throw result.error;
+    return { rows: result.data ?? [], total: result.count ?? 0 };
+  });
+  const rentableProductIds = rentableProductRows.map((row) => String(row.barang_id));
+  const rentalUnitRows = rentableProductIds.length
+    ? await readCompleteRows("dasar biaya unit rental", async (offset) => {
+      const result = await supabase
+        .from("unit_barang")
+        .select("unit_barang_id,harga_perolehan,status", { count: "exact" })
+        .eq("usaha_id", usahaId)
+        .in("barang_id", rentableProductIds)
+        .in("status", ["ready", "rented", "maintenance"])
+        .order("unit_barang_id", { ascending: true })
+        .range(offset, offset + REPORT_PAGE_SIZE - 1);
+      if (result.error) throw result.error;
+      return { rows: result.data ?? [], total: result.count ?? 0 };
+    })
+    : [];
+  const knownRentalUnits = rentalUnitRows.filter((unit) => unit.harga_perolehan != null);
+  const rentalAssetCostCoverage: RentalAssetCostCoverage = {
+    total_units: rentalUnitRows.length,
+    units_with_acquisition_cost: knownRentalUnits.length,
+    units_without_acquisition_cost: rentalUnitRows.length - knownRentalUnits.length,
+    known_acquisition_cost_value: knownRentalUnits.reduce((total, unit) => total + Number(unit.harga_perolehan ?? 0), 0),
+  };
+
   return {
     retailSales,
     retailSaleLines: saleLines,
@@ -934,6 +989,7 @@ async function loadFinanceOperationalExports(
     purchaseReceipts,
     purchaseReceiptLines: receiptLines,
     promotionUsage,
+    rentalAssetCostCoverage,
   };
 }
 
@@ -1031,6 +1087,12 @@ export async function getFinanceExportReport(
       purchaseReceipts: [],
       purchaseReceiptLines: [],
       promotionUsage: [],
+      rentalAssetCostCoverage: {
+        total_units: 0,
+        units_with_acquisition_cost: 0,
+        units_without_acquisition_cost: 0,
+        known_acquisition_cost_value: 0,
+      },
     };
 
   [summary, productRevenue, unitRevenue].forEach((part, index) => {
@@ -1057,6 +1119,15 @@ export async function getFinanceExportReport(
         recorded_expense_transaction_count: 0,
         recorded_payment_amount: 0,
         recorded_payment_count: 0,
+        purchase_cash_out: 0,
+        other_cash_out: 0,
+        retail_gross_sales: 0,
+        retail_known_hpp: 0,
+        retail_gross_profit_known: 0,
+        retail_hpp_unknown_revenue: 0,
+        retail_hpp_coverage_pct: null,
+        retail_bonus_hpp_cost: 0,
+        retail_bonus_hpp_unknown_lines: 0,
         reversal_income_in_period: 0,
         reversal_expense_in_period: 0,
       };
@@ -1081,9 +1152,46 @@ export async function getFinanceExportReport(
     } else if (transaction.arah === "expense") {
       row.recorded_expense += amount;
       row.recorded_expense_transaction_count += 1;
+      if (String(transaction.sumber_type ?? "").toLowerCase() === "purchase") row.purchase_cash_out += amount;
+      else row.other_cash_out += amount;
       if (transaction.jenis === "finance_reversal") row.reversal_expense_in_period += amount;
     }
   }
+
+  // Gross sales/HPP follow completed sale documents, while income above follows
+  // recorded Finance cash movements. These are intentionally separate bases.
+  const completedSaleIds = new Set(
+    operationalExports.retailSales
+      .filter((sale) => sale.status === "completed")
+      .map((sale) => sale.penjualan_id),
+  );
+  const retailRevenueByCurrency = new Map<string, number>();
+  const knownRetailRevenueByCurrency = new Map<string, number>();
+  for (const line of operationalExports.retailSaleLines) {
+    if (!completedSaleIds.has(line.penjualan_id)) continue;
+    const row = currencyRow(line.currency_code);
+    if (line.is_bonus_rental) {
+      if (line.hpp_total == null) row.retail_bonus_hpp_unknown_lines += 1;
+      else row.retail_bonus_hpp_cost += line.hpp_total;
+      continue;
+    }
+    row.retail_gross_sales += line.subtotal;
+    retailRevenueByCurrency.set(line.currency_code, (retailRevenueByCurrency.get(line.currency_code) ?? 0) + line.subtotal);
+    if (line.hpp_total == null) {
+      row.retail_hpp_unknown_revenue += line.subtotal;
+    } else {
+      row.retail_known_hpp += line.hpp_total;
+      row.retail_gross_profit_known += line.subtotal - line.hpp_total;
+      knownRetailRevenueByCurrency.set(line.currency_code, (knownRetailRevenueByCurrency.get(line.currency_code) ?? 0) + line.subtotal);
+    }
+  }
+  for (const [currency, totalRevenue] of retailRevenueByCurrency) {
+    const row = currencyRow(currency);
+    row.retail_hpp_coverage_pct = totalRevenue > 0
+      ? Math.round(((knownRetailRevenueByCurrency.get(currency) ?? 0) / totalRevenue) * 10000) / 100
+      : null;
+  }
+
   for (const expense of expenses) {
     if (expense.transaction_status === "recorded") currencyRow(expense.currency_code);
   }
@@ -1239,12 +1347,6 @@ async function getFinanceAccountMovements(
 }
 
 
-function shiftIsoDate(value: string, days: number) {
-  const date = new Date(value + "T00:00:00.000Z");
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 function sum(values: number[]) {
   return values.reduce((total, value) => total + value, 0);
 }
@@ -1291,6 +1393,141 @@ async function getCompleteRentalRelatedRows<T>(
   return rows;
 }
 
+export type RentalExportPackRental = Omit<RentalListItem, "penyewa_nama" | "detail_count" | "assignment_count" | "lines">;
+
+export type RentalExportPackDetail = {
+  detail_penyewaan_id: string;
+  penyewaan_id: string;
+  barang_id: string | null;
+  varian_barang_id: string | null;
+  paket_sewa_id: string | null;
+  jumuh: string | number;
+};
+
+export type RentalExportPackAssignment = {
+  detail_penyewaan_id: string;
+  status: string;
+};
+
+export type RentalExportPackComponent = {
+  detail_penyewaan_id: string;
+  barang_id: string | null;
+  varian_barang_id: string | null;
+  paket_sewa_id: string | null;
+  jumuh: string | number;
+  catatan: string | null;
+};
+
+export type RentalExportPackPayment = {
+  pembayaran_id: string;
+  penyewaan_id: string | null;
+  nomor_pembayaran: string;
+  jenis: string;
+  metode: string;
+  amount: string | number;
+  currency_code: string;
+  dibayar_at: string;
+  status: string;
+  reference_text: string | null;
+  catatan: string | null;
+  transaksi_keuangan_id: string;
+};
+
+export type RentalExportPackReview = {
+  penyewaan_id: string;
+  nominal_kandidat: number;
+  nominal_disetujui: number;
+  status: string;
+  currency_code: string;
+};
+
+export type RentalExportPack = {
+  timezone: string;
+  late_fee_enabled: boolean;
+  late_fee_per_hour: number;
+  default_tolerance_hours: number;
+  total_rentals: number;
+  rentals: RentalExportPackRental[];
+  detail_penyewaan: RentalExportPackDetail[];
+  penetapan_unit: RentalExportPackAssignment[];
+  komponen_penyewaan: RentalExportPackComponent[];
+  penyewa: Array<{ penyewa_id: string; nama_lengkap: string }>;
+  pembayaran: RentalExportPackPayment[];
+  evaluasi_konsekuensi: RentalExportPackReview[];
+  assessments: Record<string, RentalLateFeeAssessment>;
+  catalog: {
+    barang: Array<{ barang_id: string; nama: string }>;
+    varian: Array<{ varian_barang_id: string; nama: string; barang_id: string | null }>;
+    paket: Array<{ paket_sewa_id: string; nama: string }>;
+  };
+};
+
+export async function getRentalExportPack(
+  usahaId: string,
+  startAt: string,
+  endAt: string,
+): Promise<RentalExportPack> {
+  const { data, error } = await supabase.rpc("get_rental_export_pack", {
+    p_usaha_id: usahaId,
+    p_start_at: startAt,
+    p_end_at: endAt,
+  });
+  if (error) throw error;
+  return data as RentalExportPack;
+}
+
+type RentalListSummaryCatalog = {
+  barang: Map<string, string>;
+  variant: Map<string, string>;
+  variantParent: Map<string, string | null>;
+  package: Map<string, string>;
+};
+
+function buildRentalListLineSummaries(
+  details: RentalExportPackDetail[],
+  componentRows: RentalExportPackComponent[],
+  catalog: RentalListSummaryCatalog,
+): Map<string, RentalListLineSummary[]> {
+  const componentsByDetail = new Map<string, RentalListLineSummary["components"]>();
+  for (const component of componentRows) {
+    const componentBarangId = component.barang_id ?? catalog.variantParent.get(component.varian_barang_id ?? "") ?? null;
+    const label = component.varian_barang_id
+      ? `${catalog.barang.get(componentBarangId ?? "") ?? "Barang"} · ${catalog.variant.get(component.varian_barang_id) ?? "Varian"}`
+      : catalog.barang.get(componentBarangId ?? "") ?? "Komponen paket";
+    const current = componentsByDetail.get(component.detail_penyewaan_id) ?? [];
+    current.push({ label, quantity: Number(component.jumuh) });
+    componentsByDetail.set(component.detail_penyewaan_id, current);
+  }
+
+  const summaries = new Map<string, RentalListLineSummary[]>();
+  for (const detail of details) {
+    const kind: RentalListLineSummary["kind"] = detail.paket_sewa_id
+      ? "paket"
+      : detail.varian_barang_id
+        ? "varian"
+        : "barang";
+    const detailBarangId = detail.barang_id ?? catalog.variantParent.get(detail.varian_barang_id ?? "") ?? null;
+    const label = detail.paket_sewa_id
+      ? catalog.package.get(detail.paket_sewa_id) ?? "Paket sewa"
+      : detail.varian_barang_id
+        ? `${catalog.barang.get(detailBarangId ?? "") ?? "Barang"} · ${catalog.variant.get(detail.varian_barang_id) ?? "Varian"}`
+        : catalog.barang.get(detailBarangId ?? "") ?? "Barang";
+
+    const line: RentalListLineSummary = {
+      detail_penyewaan_id: detail.detail_penyewaan_id,
+      kind,
+      label,
+      quantity: Number(detail.jumuh),
+      component_count: componentsByDetail.get(detail.detail_penyewaan_id)?.length ?? 0,
+      components: componentsByDetail.get(detail.detail_penyewaan_id) ?? [],
+    };
+    const current = summaries.get(detail.penyewaan_id) ?? [];
+    current.push(line);
+    summaries.set(detail.penyewaan_id, current);
+  }
+  return summaries;
+}
+
 export async function getRentalExportReport(
   usahaId: string,
   startDate: string,
@@ -1300,78 +1537,52 @@ export async function getRentalExportReport(
   if (!usahaId) throw new Error("Usaha aktif tidak ditemukan.");
   if (!(startDate < endDateExclusive)) throw new Error("Rentang tanggal laporan tidak valid.");
 
-  const dateTo = shiftIsoDate(endDateExclusive, -1);
-  const filters = {
-    search: "",
-    status: "all",
-    dateFrom: startDate,
-    dateTo,
-    renterSearch: "",
-    page: 1,
-    pageSize: RENTAL_PAGE_SIZE,
+  const startAt = localDateBoundaryIso(startDate, timeZone);
+  const endAt = localDateBoundaryIso(endDateExclusive, timeZone);
+  const pack = await getRentalExportPack(usahaId, startAt, endAt);
+
+  const totalRentals = Number(pack.total_rentals ?? 0);
+  if (totalRentals > EXPORT_ROW_LIMIT) {
+    throw new Error(
+      "Laporan penyewaan: " + totalRentals.toLocaleString("id-ID") +
+      " penyewaan dalam periode ini melebihi batas ekspor " +
+      EXPORT_ROW_LIMIT.toLocaleString("id-ID") +
+      ". Persempit rentang tanggal (misalnya pilih periode 1 bulan) lalu coba lagi.",
+    );
+  }
+
+  const catalog = {
+    barang: new Map(pack.catalog.barang.map((row) => [row.barang_id, row.nama] as const)),
+    variant: new Map(pack.catalog.varian.map((row) => [row.varian_barang_id, row.nama] as const)),
+    variantParent: new Map(pack.catalog.varian.map((row) => [row.varian_barang_id, row.barang_id ?? null] as const)),
+    package: new Map(pack.catalog.paket.map((row) => [row.paket_sewa_id, row.nama] as const)),
   };
-  const first = await listRentals(usahaId, filters, timeZone);
-  if (first.total > EXPORT_ROW_LIMIT) {
-    throw new Error("Laporan penyewaan berisi lebih dari " + EXPORT_ROW_LIMIT.toLocaleString("id-ID") + " baris. Persempit rentang tanggal agar ekspor lengkap.");
-  }
 
-  const rentals: RentalListItem[] = [...first.rentals];
-  for (let page = 2; rentals.length < first.total; page += 1) {
-    const result = await listRentals(usahaId, { ...filters, page }, timeZone);
-    if (result.total !== first.total) {
-      throw new Error("Jumlah penyewaan berubah saat ekspor. Muat ulang laporan agar hasil konsisten.");
-    }
-    if (!result.rentals.length) break;
-    rentals.push(...result.rentals);
+  const renterNames = new Map(pack.penyewa.map((row) => [row.penyewa_id, row.nama_lengkap] as const));
+  const detailCounts = new Map<string, number>();
+  for (const row of pack.detail_penyewaan) {
+    detailCounts.set(row.penyewaan_id, (detailCounts.get(row.penyewaan_id) ?? 0) + 1);
   }
-  if (rentals.length !== first.total) {
-    throw new Error("Daftar penyewaan tidak lengkap (" + rentals.length + " dari " + first.total + " baris). Silakan muat ulang dan ekspor kembali.");
+  const detailToRental = new Map(pack.detail_penyewaan.map((row) => [row.detail_penyewaan_id, row.penyewaan_id] as const));
+  const assignmentCounts = new Map<string, number>();
+  for (const row of pack.penetapan_unit) {
+    const rentalId = detailToRental.get(row.detail_penyewaan_id);
+    if (!rentalId) continue;
+    assignmentCounts.set(rentalId, (assignmentCounts.get(rentalId) ?? 0) + 1);
   }
+  const lineSummaries = buildRentalListLineSummaries(pack.detail_penyewaan, pack.komponen_penyewaan, catalog);
 
-  const rentalIds = rentals.map((rental) => rental.penyewaan_id);
-  const rentalIdBatches: string[][] = [];
-  for (let offset = 0; offset < rentalIds.length; offset += 200) {
-    rentalIdBatches.push(rentalIds.slice(offset, offset + 200));
-  }
-  const [paymentBatches, reviewBatches] = rentalIdBatches.length
-    ? await Promise.all([
-      mapWithConcurrency(rentalIdBatches, 3, async (ids) =>
-        getCompleteRentalRelatedRows("pembayaran penyewaan", async (offset) => {
-          const result = await supabase
-            .from("pembayaran")
-            .select("pembayaran_id,usaha_id,penyewaan_id,nomor_pembayaran,jenis,metode,amount,currency_code,status,dibayar_at,reference_text,catatan,transaksi_keuangan_id", { count: "exact" })
-            .eq("usaha_id", usahaId)
-            .in("penyewaan_id", ids)
-            .eq("status", "recorded")
-            .order("dibayar_at", { ascending: true })
-            .order("pembayaran_id", { ascending: true })
-            .range(offset, offset + REPORT_PAGE_SIZE - 1);
-          if (result.error) throw result.error;
-          return { rows: result.data ?? [], total: result.count ?? 0 };
-        })),
-      mapWithConcurrency(rentalIdBatches, 3, async (ids) =>
-        getCompleteRentalRelatedRows("review denda penyewaan", async (offset) => {
-          const result = await supabase
-            .from("evaluasi_konsekuensi_penyewaan")
-            .select("evaluasi_konsekuensi_id,usaha_id,penyewaan_id,jenis_konsekuensi,nominal_kandidat,nominal_disetujui,currency_code,status,created_at", { count: "exact" })
-            .eq("usaha_id", usahaId)
-            .in("penyewaan_id", ids)
-            .eq("jenis_konsekuensi", "late_fee")
-            .order("created_at", { ascending: true })
-            .order("evaluasi_konsekuensi_id", { ascending: true })
-            .range(offset, offset + REPORT_PAGE_SIZE - 1);
-          if (result.error) throw result.error;
-          return { rows: result.data ?? [], total: result.count ?? 0 };
-        })),
-    ])
-    : [[], []];
-  const paymentRows = paymentBatches.flat();
-  const reviewRows = reviewBatches.flat();
+  const rentals: RentalListItem[] = pack.rentals.map((row): RentalListItem => ({
+    ...row,
+    penyewa_nama: renterNames.get(row.penyewa_id) ?? null,
+    detail_count: detailCounts.get(row.penyewaan_id) ?? 0,
+    assignment_count: assignmentCounts.get(row.penyewaan_id) ?? 0,
+    lines: lineSummaries.get(row.penyewaan_id) ?? [],
+  }));
 
   const rentalById = new Map(rentals.map((rental) => [rental.penyewaan_id, rental]));
-  const rentalPayments = paymentRows.flatMap((payment) => {
-    const rentalId = payment.penyewaan_id as string | null;
-    if (!rentalId) return [];
+  const rentalPayments = pack.pembayaran.flatMap((payment) => {
+    const rentalId = String(payment.penyewaan_id ?? "");
     const rental = rentalById.get(rentalId);
     if (!rental) return [];
     return [{
@@ -1393,9 +1604,9 @@ export async function getRentalExportReport(
   });
 
   const paymentsByRental = new Map<string, Array<{ amount: number; jenis: string; currencyCode: string }>>();
-  for (const payment of paymentRows) {
-    const rentalId = payment.penyewaan_id as string | null;
-    if (!rentalId) continue;
+  for (const payment of pack.pembayaran) {
+    const rentalId = String(payment.penyewaan_id ?? "");
+    if (!rentalById.has(rentalId)) continue;
     const rows = paymentsByRental.get(rentalId) ?? [];
     rows.push({
       amount: Number(payment.amount ?? 0),
@@ -1406,8 +1617,8 @@ export async function getRentalExportReport(
   }
 
   const reviewsByRental = new Map<string, Array<{ amountCandidate: number; amountApproved: number; status: string; currencyCode: string }>>();
-  for (const review of reviewRows) {
-    const rentalId = review.penyewaan_id as string;
+  for (const review of pack.evaluasi_konsekuensi) {
+    const rentalId = String(review.penyewaan_id ?? "");
     const rows = reviewsByRental.get(rentalId) ?? [];
     rows.push({
       amountCandidate: Number(review.nominal_kandidat ?? 0),
@@ -1418,8 +1629,12 @@ export async function getRentalExportReport(
     reviewsByRental.set(rentalId, rows);
   }
 
-  const reportEvaluationInstant = Date.now();
-  const items = await mapWithConcurrency(rentals, 6, async (rental): Promise<RentalExportItem> => {
+  const assessmentsByRental = new Map<string, RentalLateFeeAssessment>();
+  for (const [rentalId, assessment] of Object.entries(pack.assessments ?? {})) {
+    assessmentsByRental.set(rentalId, assessment as RentalLateFeeAssessment);
+  }
+
+  const items: RentalExportItem[] = rentals.map((rental): RentalExportItem => {
     const paymentRows = paymentsByRental.get(rental.penyewaan_id) ?? [];
     const rentalCurrency = String(rental.currency_code ?? "IDR").toUpperCase();
     const currencyPayments = paymentRows.filter((payment) => payment.currencyCode === rentalCurrency);
@@ -1438,20 +1653,6 @@ export async function getRentalExportReport(
       rejected: "Ditolak",
     }[status] ?? status)).join(" / ");
 
-    let assessment: RentalLateFeeAssessment | null = null;
-    const openRental =
-      rental.status === "active" ||
-      rental.status === "return_in_progress";
-    const scheduledReturnMs = Date.parse(rental.jadwal_kembali);
-    const potentiallyLate =
-      !Number.isFinite(scheduledReturnMs) ||
-      scheduledReturnMs < reportEvaluationInstant;
-    // Avoid an RPC per completed rental. Completed rentals use their recorded
-    // approval/review trail; recalculate only still-open rentals past schedule.
-    if (openRental && potentiallyLate) {
-      assessment = await calculateRentalLateFee(usahaId, rental.penyewaan_id);
-    }
-
     const totalAmount = Math.max(0, Number(rental.total_amount) || 0);
     return {
       ...rental,
@@ -1459,7 +1660,7 @@ export async function getRentalExportReport(
       rental_base_payment_total: rentalBasePaymentTotal,
       balance_due: Math.max(0, totalAmount - rentalBasePaymentTotal),
       overpaid_amount: Math.max(0, rentalBasePaymentTotal - totalAmount),
-      late_fee_assessment: assessment,
+      late_fee_assessment: assessmentsByRental.get(rental.penyewaan_id) ?? null,
       approved_late_fee: approvedLateFee,
       pending_late_fee: pendingLateFee,
       late_fee_review_status: feeStatus,

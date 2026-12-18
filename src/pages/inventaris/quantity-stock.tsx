@@ -37,7 +37,7 @@ function movementLabel(item: InventoryQuantityStockMovement) {
 
 function movementSource(item: InventoryQuantityStockMovement) {
   if (item.source_type === "purchase_receipt") return "Pembelian";
-  if (item.source_type === "sale") return "POS";
+  if (item.source_type === "sale") return "Penjualan";
   if (item.source_type === "stock_adjustment") return "Penyesuaian inventaris";
   if (item.source_type === "quick_item_onboarding") return "Katalog cepat";
   return item.source_type.replaceAll("_", " ");
@@ -149,13 +149,13 @@ export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: st
           <p className="mt-1 text-lg font-bold tabular-nums">{stocks.data?.length ?? 0}</p>
         </div>
         <div className="rounded-xl bg-primary/[0.06] px-3 py-2.5">
-          <p className="text-[11px] font-medium text-muted-foreground">SKU bersaldo</p>
+          <p className="text-[11px] font-medium text-muted-foreground">Barang/Varian Bersaldo</p>
           <p className="mt-1 text-lg font-bold tabular-nums">{new Intl.NumberFormat("id-ID").format(totals.withStock)}</p>
         </div>
         <div className="col-span-2 rounded-xl bg-primary/[0.06] px-3 py-2.5 sm:col-span-1">
-          <p className="text-[11px] font-medium text-muted-foreground">Nilai HPP terdata</p>
+          <p className="text-[11px] font-medium text-muted-foreground">Nilai Harga Pokok</p>
           <p className="mt-1 text-base font-bold tabular-nums">{money(totals.value)}</p>
-          {totals.unknown > 0 ? <p className="mt-0.5 text-[10px] text-amber-700 dark:text-amber-300">Parsial · {totals.unknown} SKU belum memiliki HPP</p> : <p className="mt-0.5 text-[10px] text-muted-foreground">HPP rata-rata tersedia untuk seluruh saldo</p>}
+          {totals.unknown > 0 ? <p className="mt-0.5 text-[10px] text-amber-700 dark:text-amber-300">Belum lengkap · {totals.unknown} barang/varian belum memiliki harga pokok</p> : <p className="mt-0.5 text-[10px] text-muted-foreground">Harga pokok rata-rata tersedia untuk seluruh stok</p>}
         </div>
       </div>
 
@@ -167,9 +167,9 @@ export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: st
       {stocks.isPending ? (
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-40 rounded-2xl" />)}</div>
       ) : stocks.error ? (
-        <Alert variant="destructive"><AlertTitle>Stok kuantitas belum dapat dimuat</AlertTitle><AlertDescription className="flex flex-wrap items-center justify-between gap-3"><span>{stocks.error.message}</span><Button size="sm" variant="outline" onClick={() => void stocks.refetch()}><RefreshCw />Coba lagi</Button></AlertDescription></Alert>
+        <Alert variant="destructive"><AlertTitle>Stok jumlah belum dapat dimuat</AlertTitle><AlertDescription className="flex flex-wrap items-center justify-between gap-3"><span>{stocks.error.message}</span><Button size="sm" variant="outline" onClick={() => void stocks.refetch()}><RefreshCw />Coba lagi</Button></AlertDescription></Alert>
       ) : filtered.length === 0 ? (
-        <Card className="rounded-2xl border-dashed shadow-none"><CardContent className="flex min-h-52 flex-col items-center justify-center gap-2 p-6 text-center"><Boxes className="size-8 text-muted-foreground" /><p className="text-sm font-semibold">Belum ada barang dengan stok kuantitas</p><p className="max-w-md text-xs leading-5 text-muted-foreground">Pilih mode Stok kuantitas pada Katalog Cepat untuk mulai mencatat persediaan per barang atau varian.</p></CardContent></Card>
+        <Card className="rounded-2xl border-dashed shadow-none"><CardContent className="flex min-h-52 flex-col items-center justify-center gap-2 p-6 text-center"><Boxes className="size-8 text-muted-foreground" /><p className="text-sm font-semibold">Belum ada stok jumlah yang tercatat</p><p className="max-w-md text-xs leading-5 text-muted-foreground">Atur pencatatan stok dalam jumlah melalui Katalog untuk mulai mencatat persediaan barang atau varian.</p></CardContent></Card>
       ) : (
         <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((item) => (
@@ -190,11 +190,11 @@ export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: st
                   <p className="text-[10px] text-muted-foreground">Saldo tersedia</p>
                   <p className="mt-0.5 text-xl font-bold tabular-nums">{quantity(item.stock_quantity, item.satuan_jual)}</p>
                   <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
-                    <span>HPP rata-rata · {money(item.average_unit_cost)}</span>
+                    <span>Harga pokok rata-rata · {money(item.average_unit_cost)}</span>
                     <span>Nilai · {money(item.stock_value)}</span>
                   </div>
                 </div>
-                {item.stock_quantity > 0 && item.average_unit_cost == null ? <p className="text-[10px] leading-4 text-amber-700 dark:text-amber-300">HPP belum lengkap; periksa harga perolehan pada pembelian atau saldo awal.</p> : null}
+                {item.stock_quantity > 0 && item.average_unit_cost == null ? <p className="text-[10px] leading-4 text-amber-700 dark:text-amber-300">Harga pokok belum lengkap. Periksa nilai pembelian atau modal stok awal.</p> : null}
                 <div className="flex items-center gap-2">
                   {canMutate ? <Button size="sm" variant="outline" className="h-8 flex-1 rounded-lg text-xs" onClick={() => openAdjustment(item)}><PencilLine className="size-3.5" />Atur stok</Button> : null}
                   {item.stok_barang_id ? <Button size="sm" variant="ghost" className="h-8 flex-1 rounded-lg text-xs" onClick={() => setHistoryId(historyId === item.stok_barang_id ? null : item.stok_barang_id)}><History className="size-3.5" />Riwayat</Button> : <span className="flex-1 text-right text-[10px] text-muted-foreground">Belum ada mutasi</span>}
@@ -209,7 +209,7 @@ export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: st
       <Sheet open={Boolean(selected)} onOpenChange={(open) => { if (!open) setSelected(null); }}>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
           <SheetHeader>
-            <SheetTitle>Penyesuaian stok kuantitas</SheetTitle>
+            <SheetTitle>Penyesuaian jumlah stok</SheetTitle>
             <SheetDescription>{selected ? [selected.barang_nama, selected.varian_nama].filter(Boolean).join(" · ") : "Atur saldo persediaan."}</SheetDescription>
           </SheetHeader>
           {selected ? <div className="space-y-4 px-4 py-5">

@@ -149,7 +149,7 @@ export function CatalogManage() {
 
   const createPackage = useMutation({
     mutationFn: () => runCommand("create-paket", (key) => createCatalogPackage(context.data!.usahaId, { nama: pkg.name, slug: pkg.slug, deskripsi: pkg.description || null, hargaDasar: pkg.price === "" ? null : Number(pkg.price), status: "draft", isPublic: false }, { idempotencyKey: key })),
-    onSuccess: async () => { setPkg({ name: "", slug: "", description: "", price: "" }); toast.success("Paket dibuat sebagai draft internal."); await invalidate(); },
+    onSuccess: async () => { setPkg({ name: "", slug: "", description: "", price: "" }); toast.success("Paket berhasil dibuat sebagai draf."); await invalidate(); },
     onError: (error) => { if (!isUnknown(error)) toast.error(messageOf(error)); },
   });
 
@@ -245,7 +245,7 @@ export function CatalogManage() {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 pb-24 lg:pb-10">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div><p className="text-sm font-medium text-muted-foreground">Katalog</p><h1 className="text-2xl font-bold tracking-tight">Kelola Katalog</h1><p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Kelola katalog barang. Status dan tampilan publik tetap dipisahkan.</p></div>
+        <div><p className="text-sm font-medium text-muted-foreground">Katalog</p><h1 className="text-2xl font-bold tracking-tight">Kelola Katalog</h1><p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Kelola barang, kategori, varian, paket, dan tarif.</p></div>
         <Button asChild variant="outline" className="rounded-xl"><Link to={paths.katalog}><ArrowLeft />Kembali</Link></Button>
       </header>
 
@@ -261,7 +261,7 @@ export function CatalogManage() {
 
         <TabsContent value="product" className="max-w-2xl space-y-4">
           <Card className="rounded-2xl shadow-sm">
-            <CardHeader><CardTitle className="text-base">Kategori</CardTitle><p className="text-sm text-muted-foreground">Satu kategori utama untuk setiap barang pada baseline.</p></CardHeader>
+            <CardHeader><CardTitle className="text-base">Kategori</CardTitle><p className="text-sm text-muted-foreground">Setiap barang menggunakan satu kategori utama.</p></CardHeader>
             <CardContent className="space-y-3">
               <Input className="h-11 rounded-xl" value={category.name} onChange={(e) => setCategory((v) => ({ ...v, name: e.target.value }))} placeholder="Nama kategori" aria-label="Nama kategori" />
               <Input className="h-11 rounded-xl" value={category.description} onChange={(e) => setCategory((v) => ({ ...v, description: e.target.value }))} placeholder="Deskripsi (opsional)" aria-label="Deskripsi kategori" />
@@ -274,7 +274,7 @@ export function CatalogManage() {
         </TabsContent>
 
         <TabsContent value="variant" className="space-y-4">
-          <Card className="rounded-2xl shadow-sm"><CardHeader><CardTitle className="text-base">Tambah Varian</CardTitle><p className="text-sm text-muted-foreground">Varian berada di bawah satu Barang. Setelah dibuat, unggah foto representatif dari kartu varian di bawah.</p></CardHeader><CardContent className="grid gap-4 lg:grid-cols-4">
+          <Card className="rounded-2xl shadow-sm"><CardHeader><CardTitle className="text-base">Tambah Varian</CardTitle><p className="text-sm text-muted-foreground">Tambahkan pilihan barang, lalu lengkapi fotonya pada daftar varian.</p></CardHeader><CardContent className="grid gap-4 lg:grid-cols-4">
             <label className="grid gap-2 text-sm font-medium">Barang induk<Select value={variant.productId} onValueChange={(value) => setVariant((v) => ({ ...v, productId: value }))}><SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Pilih barang" /></SelectTrigger><SelectContent>{productOptions.map((p) => <SelectItem key={p.barang_id} value={p.barang_id}>{p.nama}</SelectItem>)}</SelectContent></Select></label>
             <label className="grid gap-2 text-sm font-medium">Nama varian<Input className="h-11 rounded-xl" value={variant.name} onChange={(e) => setVariant((v) => ({ ...v, name: e.target.value }))} /></label>
             <label className="grid gap-2 text-sm font-medium">Kode internal<Input className="h-11 rounded-xl" value={variant.code} onChange={(e) => setVariant((v) => ({ ...v, code: e.target.value }))} placeholder="Opsional" /></label>
@@ -286,7 +286,7 @@ export function CatalogManage() {
           <Card className="rounded-2xl shadow-sm">
             <CardHeader>
               <CardTitle className="text-base">Daftar Varian</CardTitle>
-              <p className="text-sm text-muted-foreground">Foto dikelola sekali per varian dan dipakai bersama oleh unit fisiknya.</p>
+              <p className="text-sm text-muted-foreground">Satu foto varian digunakan bersama oleh semua unit dengan pilihan yang sama.</p>
             </CardHeader>
             <CardContent className="space-y-3">
               {variantOptions.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada varian.</p> : variantOptions.map((item) => (
@@ -308,7 +308,7 @@ export function CatalogManage() {
               ))}
             </CardContent>
           </Card>
-          <Alert><AlertTitle>Boundary varian</AlertTitle><AlertDescription>Perubahan varian tidak memindahkan unit fisik dan tidak menentukan ketersediaan.</AlertDescription></Alert>
+          <Alert><AlertTitle>Catatan Varian</AlertTitle><AlertDescription>Mengubah varian tidak mengubah jumlah unit fisik atau ketersediaan barang.</AlertDescription></Alert>
         </TabsContent>
 
         <TabsContent value="package" className="space-y-4">
@@ -317,11 +317,11 @@ export function CatalogManage() {
               <Card className="rounded-2xl border-primary/30 shadow-sm sm:col-span-2">
                 <CardHeader>
                   <CardTitle className="text-base">Ubah Paket Sewa</CardTitle>
-                  <p className="text-sm text-muted-foreground">Perbarui identitas dan harga dasar paket yang dipilih. Tarif sewa tetap dikelola sebagai record tarif terpisah.</p>
+                  <p className="text-sm text-muted-foreground">Perbarui nama dan harga dasar paket. Harga sewa diatur pada bagian Tarif.</p>
                 </CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2">
                   <label className="grid gap-2 text-sm font-medium">Nama paket<Input className="h-11 rounded-xl" value={packageEdit.name} onChange={(e) => setPackageEdit((v) => ({ ...v, name: e.target.value }))} /></label>
-                  <label className="grid gap-2 text-sm font-medium">Slug<Input className="h-11 rounded-xl" value={packageEdit.slug} onChange={(e) => setPackageEdit((v) => ({ ...v, slug: e.target.value }))} /></label>
+                  <label className="grid gap-2 text-sm font-medium">Nama tautan<Input className="h-11 rounded-xl" value={packageEdit.slug} onChange={(e) => setPackageEdit((v) => ({ ...v, slug: e.target.value }))} /></label>
                   <label className="grid gap-2 text-sm font-medium sm:col-span-2">Deskripsi<Textarea className="rounded-xl" rows={3} value={packageEdit.description} onChange={(e) => setPackageEdit((v) => ({ ...v, description: e.target.value }))} /></label>
                   <label className="grid gap-2 text-sm font-medium">Harga dasar<Input className="h-11 rounded-xl" type="number" min="0" inputMode="decimal" value={packageEdit.price} onChange={(e) => setPackageEdit((v) => ({ ...v, price: e.target.value }))} placeholder="Opsional" /></label>
                   <div className="flex items-end gap-2">
@@ -333,15 +333,15 @@ export function CatalogManage() {
                 </CardContent>
               </Card>
             ) : null}
-            <Card className="rounded-2xl shadow-sm"><CardHeader><CardTitle className="text-base">Buat Paket Sewa</CardTitle><p className="text-sm text-muted-foreground">Paket baru dibuat sebagai draft internal agar admin dapat melengkapi komponen dan tarif sebelum dipublikasikan.</p></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
+            <Card className="rounded-2xl shadow-sm"><CardHeader><CardTitle className="text-base">Buat Paket Sewa</CardTitle><p className="text-sm text-muted-foreground">Paket baru disimpan sebagai draf. Lengkapi isi dan tarif sebelum ditampilkan.</p></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-2 text-sm font-medium">Nama paket<Input className="h-11 rounded-xl" value={pkg.name} onChange={(e) => setPkg((v) => ({ ...v, name: e.target.value }))} /></label>
-              <label className="grid gap-2 text-sm font-medium">Slug<Input className="h-11 rounded-xl" value={pkg.slug} onChange={(e) => setPkg((v) => ({ ...v, slug: e.target.value }))} /></label>
+              <label className="grid gap-2 text-sm font-medium">Nama tautan<Input className="h-11 rounded-xl" value={pkg.slug} onChange={(e) => setPkg((v) => ({ ...v, slug: e.target.value }))} /></label>
               <label className="grid gap-2 text-sm font-medium sm:col-span-2">Deskripsi<Textarea className="rounded-xl" rows={3} value={pkg.description} onChange={(e) => setPkg((v) => ({ ...v, description: e.target.value }))} /></label>
               <label className="grid gap-2 text-sm font-medium">Harga dasar<Input className="h-11 rounded-xl" inputMode="decimal" value={pkg.price} onChange={(e) => setPkg((v) => ({ ...v, price: e.target.value }))} placeholder="Opsional" /></label>
-              <div className="flex items-end"><Button className="h-11 w-full rounded-xl" disabled={!pkg.name.trim() || !pkg.slug.trim() || busy} onClick={() => createPackage.mutate()}>{createPackage.isPending ? <Loader2 className="animate-spin" /> : <Plus />}Tambah Paket Draft</Button></div>
+              <div className="flex items-end"><Button className="h-11 w-full rounded-xl" disabled={!pkg.name.trim() || !pkg.slug.trim() || busy} onClick={() => createPackage.mutate()}>{createPackage.isPending ? <Loader2 className="animate-spin" /> : <Plus />}Tambah Paket</Button></div>
             </CardContent></Card>
 
-            <Card className="rounded-2xl shadow-sm"><CardHeader><CardTitle className="text-base">Tambah Komponen</CardTitle><p className="text-sm text-muted-foreground">Satu pilihan hanya berlaku untuk Barang atau Varian, bukan keduanya.</p></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
+            <Card className="rounded-2xl shadow-sm"><CardHeader><CardTitle className="text-base">Tambah Komponen</CardTitle><p className="text-sm text-muted-foreground">Setiap komponen berupa barang atau varian.</p></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-2 text-sm font-medium sm:col-span-2">Paket<Select value={component.packageId} onValueChange={(value) => setComponent((v) => ({ ...v, packageId: value, targetId: "" }))}><SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Pilih paket" /></SelectTrigger><SelectContent>{packageOptions.map((p) => <SelectItem key={p.paket_sewa_id} value={p.paket_sewa_id}>{p.nama}</SelectItem>)}</SelectContent></Select></label>
               <label className="grid gap-2 text-sm font-medium">Target<Select value={component.targetType} onValueChange={(value) => setComponent((v) => ({ ...v, targetType: value, targetId: "" }))}><SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="barang">Barang</SelectItem><SelectItem value="varian">Varian</SelectItem></SelectContent></Select></label>
               <label className="grid gap-2 text-sm font-medium">Pilihan{component.targetType === "barang" ? <Select value={component.targetId} onValueChange={(value) => setComponent((v) => ({ ...v, targetId: value }))}><SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Pilih barang" /></SelectTrigger><SelectContent>{productOptions.map((p) => <SelectItem key={p.barang_id} value={p.barang_id}>{p.nama}</SelectItem>)}</SelectContent></Select> : <Select value={component.targetId} onValueChange={(value) => setComponent((v) => ({ ...v, targetId: value }))}><SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Pilih varian" /></SelectTrigger><SelectContent>{variantOptions.map((v) => <SelectItem key={v.varian_barang_id} value={v.varian_barang_id}>{v.barang_nama} · {v.nama}</SelectItem>)}</SelectContent></Select>}</label>
@@ -354,16 +354,16 @@ export function CatalogManage() {
         </TabsContent>
 
         <TabsContent value="tariff" className="space-y-4">
-          <Card className="rounded-2xl shadow-sm"><CardHeader><CardTitle className="text-base">Tambah Tarif</CardTitle><p className="text-sm text-muted-foreground">Target dipilih dengan label katalog; tidak ada ID database mentah.</p></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card className="rounded-2xl shadow-sm"><CardHeader><CardTitle className="text-base">Tambah Tarif</CardTitle><p className="text-sm text-muted-foreground">Pilih nama barang, varian, atau paket yang akan diberi tarif.</p></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <label className="grid gap-2 text-sm font-medium">Tipe target<Select value={tariff.targetType} onValueChange={(value) => setTariff((v) => ({ ...v, targetType: value, targetId: "" }))}><SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="barang">Barang</SelectItem><SelectItem value="varian">Varian</SelectItem><SelectItem value="paket">Paket</SelectItem></SelectContent></Select></label>
             <label className="grid gap-2 text-sm font-medium lg:col-span-3">Target{tariff.targetType === "barang" ? <Select value={tariff.targetId} onValueChange={(value) => setTariff((v) => ({ ...v, targetId: value }))}><SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Pilih barang" /></SelectTrigger><SelectContent>{productOptions.map((p) => <SelectItem key={p.barang_id} value={p.barang_id}>{p.nama}</SelectItem>)}</SelectContent></Select> : tariff.targetType === "varian" ? <Select value={tariff.targetId} onValueChange={(value) => setTariff((v) => ({ ...v, targetId: value }))}><SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Pilih varian" /></SelectTrigger><SelectContent>{variantOptions.map((v) => <SelectItem key={v.varian_barang_id} value={v.varian_barang_id}>{v.barang_nama} · {v.nama}</SelectItem>)}</SelectContent></Select> : <Select value={tariff.targetId} onValueChange={(value) => setTariff((v) => ({ ...v, targetId: value }))}><SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Pilih paket" /></SelectTrigger><SelectContent>{packageOptions.map((p) => <SelectItem key={p.paket_sewa_id} value={p.paket_sewa_id}>{p.nama}</SelectItem>)}</SelectContent></Select>}</label>
             <label className="grid gap-2 text-sm font-medium lg:col-span-2">Nama tarif<Input className="h-11 rounded-xl" value={tariff.name} onChange={(e) => setTariff((v) => ({ ...v, name: e.target.value }))} /></label>
             <label className="grid gap-2 text-sm font-medium">Durasi<input className="h-11 rounded-xl border bg-background px-3" inputMode="numeric" value={tariff.durationValue} onChange={(e) => setTariff((v) => ({ ...v, durationValue: e.target.value }))} /></label>
             <label className="grid gap-2 text-sm font-medium">Satuan<input className="h-11 rounded-xl border bg-background px-3" value={tariff.durationUnit} onChange={(e) => setTariff((v) => ({ ...v, durationUnit: e.target.value }))} /></label>
             <label className="grid gap-2 text-sm font-medium">Nominal IDR<Input className="h-11 rounded-xl" inputMode="decimal" value={tariff.amount} onChange={(e) => setTariff((v) => ({ ...v, amount: e.target.value }))} placeholder="50000" /></label>
-            <div className="lg:col-span-4 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs leading-5 text-muted-foreground">Tarif penyewaan yang sudah tercatat akan tersimpan sebagai riwayat; perubahan katalog tidak mengubah riwayat tersebut.</p><Button className="h-11 rounded-xl" disabled={!tariff.targetId || !tariff.name.trim() || Number(tariff.durationValue) <= 0 || Number(tariff.amount) < 0 || busy} onClick={() => createTariff.mutate()}>{createTariff.isPending ? <Loader2 className="animate-spin" /> : <Plus />}Tambah Tarif</Button></div>
+            <div className="lg:col-span-4 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs leading-5 text-muted-foreground">Perubahan tarif berlaku untuk transaksi baru. Riwayat penyewaan tetap menggunakan harga saat transaksi dibuat.</p><Button className="h-11 rounded-xl" disabled={!tariff.targetId || !tariff.name.trim() || Number(tariff.durationValue) <= 0 || Number(tariff.amount) < 0 || busy} onClick={() => createTariff.mutate()}>{createTariff.isPending ? <Loader2 className="animate-spin" /> : <Plus />}Tambah Tarif</Button></div>
           </CardContent></Card>
-          <Alert><AlertTitle>Price policy boundary</AlertTitle><AlertDescription>Katalog menyimpan tarif yang ditawarkan. Jangan menambahkan diskon, late fee, damage fee, refund, atau formula harga baru dari UI.</AlertDescription></Alert>
+          <Alert><AlertTitle>Catatan Pengaturan Harga</AlertTitle><AlertDescription>Atur tarif sewa normal di sini. Pengaturan diskon, denda, biaya kerusakan, dan pengembalian dana tidak dilakukan dari bagian ini.</AlertDescription></Alert>
         </TabsContent>
       </Tabs>
     </div>

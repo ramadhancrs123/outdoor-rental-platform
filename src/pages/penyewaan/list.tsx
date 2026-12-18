@@ -3,18 +3,16 @@ import {
   CalendarClock,
   CalendarDays,
   ChevronDown,
-  Filter,
   Package,
   Plus,
   RefreshCw,
   Search,
-  SlidersHorizontal,
   Store,
   UserRound,
   WalletCards,
 } from "lucide-react";
 import { Link } from "react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,14 +27,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   DEFAULT_RENTAL_LIST_FILTERS,
   getPenyewaanContext,
+  getRentalOverviewCounts,
   listRentals,
   type RentalListFilters,
   type RentalListLineSummary,
 } from "@/features/penyewaan";
 import { formatRentalDateTime, formatRentalMoney, semanticRentalLabel, rentalStatusVariant } from "@/features/penyewaan";
 import { paths } from "@/routes/paths";
-
-type FilterSection = "date" | "renter" | "status";
 
 const RENTAL_STATUS_OPTIONS = [
   ["all", "Semua status"],
@@ -47,13 +44,6 @@ const RENTAL_STATUS_OPTIONS = [
   ["return_in_progress", "Pengembalian Sedang Diproses"],
   ["completed", "Selesai"],
   ["cancelled", "Dibatalkan"],
-] as const;
-
-const CARD_TONES = [
-  "bg-card",
-  "bg-muted/20",
-  "bg-primary/[0.035]",
-  "bg-secondary/30",
 ] as const;
 
 function errorMessage(error: unknown) {
@@ -108,37 +98,10 @@ function RentalLineSummary({ line }: { line: RentalListLineSummary }) {
   );
 }
 
-function FilterChip({
-  label,
-  icon,
-  active,
-  onClick,
-}: {
-  label: string;
-  icon: React.ReactNode;
-  active?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      type="button"
-      variant={active ? "outline" : "outline"}
-      className={[
-        "h-10 shrink-0 rounded-full border px-3.5 text-sm font-medium shadow-none",
-        active ? "border-primary bg-primary/[0.04] text-primary ring-1 ring-primary/10" : "bg-background",
-      ].join(" ")}
-      onClick={onClick}
-    >
-      {icon}
-      {label}
-    </Button>
-  );
-}
-
 export function RentalList() {
   const [filters, setFilters] = useState<RentalListFilters>(DEFAULT_RENTAL_LIST_FILTERS);
-  const [filterSection, setFilterSection] = useState<FilterSection>("status");
-  const [filterOpen, setFilterOpen] = useState(false);
+  const [searchInput, setSearchInput] = useState(DEFAULT_RENTAL_LIST_FILTERS.search);
+  const [dateFilterOpen, setDateFilterOpen] = useState(false);
 
   const context = useQuery({
     queryKey: ["penyewaan", "context"],
@@ -152,30 +115,43 @@ export function RentalList() {
     enabled: Boolean(context.data?.usahaId),
   });
 
+  const overview = useQuery({
+    queryKey: ["penyewaan", "overview", context.data?.usahaId],
+    queryFn: () => getRentalOverviewCounts(context.data!.usahaId),
+    enabled: Boolean(context.data?.usahaId),
+    staleTime: 30_000,
+  });
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setFilters((current) => current.search === searchInput
+        ? current
+        : { ...current, search: searchInput, page: 1 });
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [searchInput]);
+
   const totalPages = useMemo(
     () => Math.max(1, Math.ceil((query.data?.total ?? 0) / filters.pageSize)),
     [filters.pageSize, query.data?.total],
   );
 
   const hasActiveFilters = Boolean(
-    filters.status !== "all" || filters.dateFrom || filters.dateTo || filters.renterSearch,
+    searchInput.trim() || filters.status !== "all" || filters.dateFrom || filters.dateTo || filters.renterSearch,
   );
 
-  const openFilter = (section: FilterSection) => {
-    setFilterSection(section);
-    setFilterOpen(true);
-  };
-
   const resetFilters = () => {
+    setSearchInput("");
     setFilters((current) => ({
       ...current,
+      search: "",
       status: "all",
       dateFrom: "",
       dateTo: "",
       renterSearch: "",
       page: 1,
     }));
-    setFilterOpen(false);
+    setDateFilterOpen(false);
   };
 
   if (context.isPending) {
@@ -199,45 +175,58 @@ export function RentalList() {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4 pb-24 sm:space-y-5 lg:pb-10">
-      <header className="space-y-2">
-        <p className="text-sm font-medium text-muted-foreground">Penyewaan</p>
-        <h1 className="text-[25px] font-bold leading-tight tracking-tight sm:text-[28px]">Daftar Penyewaan</h1>
-        <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-          Penyewaan dikelompokkan berdasarkan penyewa. Buka baris untuk melihat barang atau paket yang disewa.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h1 className="text-[23px] font-bold leading-tight tracking-tight sm:text-[26px]">Penyewaan</h1>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="inline-flex h-8 max-w-[190px] items-center gap-1.5 rounded-full border bg-background px-2.5 text-xs font-medium">
+            <Store className="size-3.5 shrink-0 text-primary" />
+            <span className="truncate">{context.data.usahaNama}</span>
+          </span>
+          <RentalPolicyDialog
+            usahaId={context.data.usahaId}
+            currentToleranceHours={context.data.defaultToleranceHours}
+            currentLateFeeEnabled={context.data.lateFeeEnabled}
+            currentLateFeePerHour={context.data.lateFeePerHour}
+            onSaved={() => void context.refetch()}
+            compact
+          />
+        </div>
       </header>
 
-      <div className="flex flex-wrap gap-2">
-        <div className="inline-flex h-10 items-center gap-2 rounded-full border bg-background px-3.5 text-sm font-medium">
-          <Store className="size-4 text-primary" />
-          Usaha: {context.data.usahaNama}
-        </div>
-        <RentalPolicyDialog
-          usahaId={context.data.usahaId}
-          currentToleranceHours={context.data.defaultToleranceHours}
-          currentLateFeeEnabled={context.data.lateFeeEnabled}
-          currentLateFeePerHour={context.data.lateFeePerHour}
-          onSaved={() => void context.refetch()}
-        />
-      </div>
-
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Button asChild className="h-11 w-full rounded-xl sm:w-auto">
+      <div className="flex items-center gap-2">
+        <Button asChild className="h-10 min-w-0 flex-1 rounded-xl sm:flex-none">
           <Link to={paths.penyewaanWalkIn}>
-            <Plus />
+            <Plus className="size-4" />
             Penyewaan Langsung
           </Link>
         </Button>
-        <Button asChild variant="outline" className="h-11 w-full rounded-xl sm:w-auto">
+        <Button asChild variant="outline" className="h-10 shrink-0 rounded-xl px-3 sm:px-3.5">
           <Link to={paths.laporan + "?modul=penyewaan"}>
             <CalendarClock className="size-4" />
-            Laporan Penyewaan
+            <span className="sm:hidden">Laporan</span>
+            <span className="hidden sm:inline">Laporan Penyewaan</span>
           </Link>
         </Button>
       </div>
 
-      <Card className="overflow-hidden rounded-2xl border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
-        <CardContent className="space-y-3 p-3 sm:p-4">
+      <div role="group" aria-label="Ringkasan penyewaan" className="grid grid-cols-4 gap-2">
+        {([
+          ["Total", overview.data?.total],
+          ["Aktif", overview.data?.active],
+          ["Selesai", overview.data?.completed],
+          ["Denda", overview.data?.fines],
+        ] as const).map(([label, value]) => (
+          <div key={label} className="min-w-0 rounded-xl border border-border/70 bg-card px-2.5 py-2 sm:px-3">
+            <p className="truncate text-[10px] font-medium text-muted-foreground sm:text-xs">{label}</p>
+            <p className="mt-0.5 truncate text-lg font-semibold leading-5 tabular-nums sm:text-xl">
+              {overview.isPending || overview.isError ? "—" : value ?? "—"}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <Card className="overflow-hidden rounded-2xl border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+        <CardContent className="space-y-2.5 p-3 sm:p-3.5">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <label className="sr-only" htmlFor="rental-search">
@@ -245,171 +234,94 @@ export function RentalList() {
             </label>
             <Input
               id="rental-search"
-              value={filters.search}
-              onChange={(e) =>
-                setFilters((current) => ({ ...current, search: e.target.value, page: 1 }))
-              }
-              placeholder="Nama penyewa, nomor rental, atau unit..."
-              className="h-11 rounded-xl bg-background pl-10 pr-3"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder="Cari nama, nomor, atau unit..."
+              className="h-10 rounded-xl bg-background pl-10 pr-3"
               autoComplete="off"
             />
           </div>
 
-          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Filter penyewaan">
-            <FilterChip
-              label="Semua"
-              icon={<SlidersHorizontal className="size-4" />}
-              active={!hasActiveFilters}
-              onClick={resetFilters}
-            />
-            <FilterChip
-              label="Tanggal"
-              icon={<CalendarDays className="size-4" />}
-              active={Boolean(filters.dateFrom || filters.dateTo)}
-              onClick={() => openFilter("date")}
-            />
-            <FilterChip
-              label="Penyewa"
-              icon={<UserRound className="size-4" />}
-              active={Boolean(filters.renterSearch)}
-              onClick={() => openFilter("renter")}
-            />
-            <FilterChip
-              label="Status"
-              icon={<WalletCards className="size-4" />}
-              active={filters.status !== "all"}
-              onClick={() => openFilter("status")}
-            />
-          </div>
-
-          {hasActiveFilters ? (
-            <div className="flex items-center justify-between gap-2 px-1 text-xs">
-              <span className="text-muted-foreground">Filter aktif diterapkan pada daftar penyewaan.</span>
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-7 rounded-full px-2.5 text-xs text-primary"
-                onClick={resetFilters}
+          <div role="group" aria-label="Filter penyewaan" className="flex items-center gap-2">
+            <Select
+              value={filters.status}
+              onValueChange={(value) => setFilters((current) => ({ ...current, status: value, page: 1 }))}
+            >
+              <SelectTrigger
+                aria-label="Status penyewaan"
+                className="h-9 min-w-0 flex-1 rounded-full bg-background px-3 text-xs [&>span]:truncate"
               >
+                <WalletCards className="size-3.5 shrink-0 text-muted-foreground" />
+                <SelectValue placeholder="Semua status" />
+              </SelectTrigger>
+              <SelectContent>
+                {RENTAL_STATUS_OPTIONS.map(([value, label]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Button
+              type="button"
+              variant="outline"
+              className={[
+                "h-9 shrink-0 rounded-full px-3 text-xs",
+                filters.dateFrom || filters.dateTo ? "border-primary/50 bg-primary/[0.04] text-primary" : "",
+              ].join(" ")}
+              aria-label="Filter Tanggal Mulai"
+              onClick={() => setDateFilterOpen(true)}
+            >
+              <CalendarDays className="size-3.5" />
+              <span className="sm:hidden">Tgl. Mulai</span>
+              <span className="hidden sm:inline">Tanggal Mulai</span>
+            </Button>
+
+            {hasActiveFilters ? (
+              <Button type="button" variant="ghost" className="h-9 shrink-0 rounded-full px-2.5 text-xs text-primary" onClick={resetFilters}>
                 Reset
               </Button>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </CardContent>
       </Card>
 
-      <Sheet open={filterOpen} onOpenChange={setFilterOpen}>
+      <Sheet open={dateFilterOpen} onOpenChange={setDateFilterOpen}>
         <SheetContent side="bottom" className="max-h-[86vh] rounded-t-3xl p-0">
           <SheetHeader className="border-b px-4 py-4 text-left">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <SheetTitle>Filter Penyewaan</SheetTitle>
-                <SheetDescription>Pilih kondisi yang ingin ditampilkan pada daftar.</SheetDescription>
-              </div>
-              <Button type="button" variant="outline" className="h-9 rounded-xl" onClick={resetFilters}>
-                Reset
-              </Button>
-            </div>
+            <SheetTitle>Rentang Tanggal Mulai</SheetTitle>
+            <SheetDescription>Penyewaan disaring berdasarkan jadwal mulai.</SheetDescription>
           </SheetHeader>
-
-          <div className="grid grid-cols-3 gap-1 border-b p-2">
-            {(["date", "renter", "status"] as const).map((section) => (
-              <Button
-                key={section}
-                type="button"
-                variant={filterSection === section ? "default" : "ghost"}
-                className="h-9 rounded-xl text-xs"
-                onClick={() => setFilterSection(section)}
-              >
-                {section === "date" ? "Tanggal" : section === "renter" ? "Penyewa" : "Status"}
-              </Button>
-            ))}
+          <div className="grid grid-cols-2 gap-3 p-4">
+            <label className="grid min-w-0 gap-1.5 text-sm">
+              <span className="font-medium">Dari</span>
+              <Input
+                type="date"
+                value={filters.dateFrom}
+                onChange={(event) => setFilters((current) => ({ ...current, dateFrom: event.target.value, page: 1 }))}
+                className="h-10 min-w-0 rounded-xl px-2"
+              />
+            </label>
+            <label className="grid min-w-0 gap-1.5 text-sm">
+              <span className="font-medium">Sampai</span>
+              <Input
+                type="date"
+                value={filters.dateTo}
+                onChange={(event) => setFilters((current) => ({ ...current, dateTo: event.target.value, page: 1 }))}
+                className="h-10 min-w-0 rounded-xl px-2"
+              />
+            </label>
           </div>
-
-          <div className="space-y-4 overflow-y-auto p-4">
-            {filterSection === "date" ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1.5 text-sm">
-                  <span className="font-medium">Mulai</span>
-                  <Input
-                    type="date"
-                    value={filters.dateFrom}
-                    onChange={(event) =>
-                      setFilters((current) => ({
-                        ...current,
-                        dateFrom: event.target.value,
-                        page: 1,
-                      }))
-                    }
-                    className="h-11 rounded-xl"
-                  />
-                </label>
-                <label className="grid gap-1.5 text-sm">
-                  <span className="font-medium">Sampai</span>
-                  <Input
-                    type="date"
-                    value={filters.dateTo}
-                    onChange={(event) =>
-                      setFilters((current) => ({
-                        ...current,
-                        dateTo: event.target.value,
-                        page: 1,
-                      }))
-                    }
-                    className="h-11 rounded-xl"
-                  />
-                </label>
-              </div>
-            ) : null}
-
-            {filterSection === "renter" ? (
-              <label className="grid gap-1.5 text-sm">
-                <span className="font-medium">Nama penyewa</span>
-                <Input
-                  value={filters.renterSearch}
-                  onChange={(event) =>
-                    setFilters((current) => ({
-                      ...current,
-                      renterSearch: event.target.value,
-                      page: 1,
-                    }))
-                  }
-                  placeholder="Cari nama penyewa"
-                  autoComplete="off"
-                  className="h-11 rounded-xl"
-                />
-              </label>
-            ) : null}
-
-            {filterSection === "status" ? (
-              <div className="grid gap-1.5 text-sm">
-                <span className="font-medium">Status penyewaan</span>
-                <Select
-                  value={filters.status}
-                  onValueChange={(value) =>
-                    setFilters((current) => ({
-                      ...current,
-                      status: value,
-                      page: 1,
-                    }))
-                  }
-                >
-                  <SelectTrigger className="h-11 rounded-xl">
-                    <SelectValue placeholder="Pilih status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {RENTAL_STATUS_OPTIONS.map(([value, label]) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-
-            <Button type="button" className="h-11 w-full rounded-xl" onClick={() => setFilterOpen(false)}>
-              Tampilkan Hasil
+          <div className="flex gap-2 px-4 pb-4">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 flex-1 rounded-xl"
+              onClick={() => setFilters((current) => ({ ...current, dateFrom: "", dateTo: "", page: 1 }))}
+            >
+              Reset Tanggal
+            </Button>
+            <Button type="button" className="h-10 flex-1 rounded-xl" onClick={() => setDateFilterOpen(false)}>
+              Selesai
             </Button>
           </div>
         </SheetContent>
@@ -434,10 +346,21 @@ export function RentalList() {
         </Alert>
       ) : query.data.rentals.length === 0 ? (
         <Card className="rounded-2xl">
-          <CardContent className="flex min-h-52 flex-col items-center justify-center gap-2 text-center">
-            <CalendarClock className="size-8 text-muted-foreground" />
-            <p className="font-semibold">Belum ada penyewaan</p>
-            <p className="text-sm text-muted-foreground">Tidak ada penyewaan yang cocok dalam Usaha ini.</p>
+          <CardContent className="flex min-h-44 flex-col items-center justify-center gap-2 px-4 text-center">
+            <CalendarClock className="size-7 text-muted-foreground" />
+            <p className="font-semibold">{hasActiveFilters ? "Tidak ada hasil penyewaan" : "Belum ada penyewaan"}</p>
+            <p className="text-sm text-muted-foreground">
+              {hasActiveFilters ? "Coba ubah pencarian atau filter." : "Mulai catat penyewaan pertama."}
+            </p>
+            {hasActiveFilters ? (
+              <Button type="button" variant="outline" size="sm" className="mt-1 rounded-lg" onClick={resetFilters}>
+                Reset Pencarian
+              </Button>
+            ) : (
+              <Button asChild size="sm" className="mt-1 rounded-lg">
+                <Link to={paths.penyewaanWalkIn}>Penyewaan Langsung</Link>
+              </Button>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -453,80 +376,72 @@ export function RentalList() {
             });
           }}
         >
-          {query.data.rentals.map((item, index) => {
+          {query.data.rentals.map((item) => {
             const canComplete = item.status === "active" || item.status === "return_in_progress";
-            const tone = CARD_TONES[index % CARD_TONES.length];
-            const detailSummary = item.lines.length
-              ? item.lines.map((line) => `${line.label} × ${line.quantity}`).join(" · ")
-              : "Detail barang belum tersedia";
-
             return (
               <AccordionItem
                 id={`rental-${item.penyewaan_id}`}
                 key={item.penyewaan_id}
                 value={item.penyewaan_id}
-                className={`overflow-hidden rounded-[20px] border border-border/75 ${tone} shadow-[0_1px_3px_rgba(0,0,0,0.05)]`}
+                className="overflow-hidden rounded-2xl border border-border/75 bg-card shadow-[0_1px_3px_rgba(0,0,0,0.04)]"
               >
-                <AccordionTrigger className="[&>svg:last-child]:hidden px-4 py-3.5 no-underline hover:no-underline sm:px-5 sm:py-4">
+                <AccordionTrigger className="[&>svg:last-child]:hidden px-3 py-3 no-underline hover:no-underline sm:px-4 sm:py-3">
                   <div className="min-w-0 flex-1">
-                    <div className="grid grid-cols-[44px_minmax(0,1fr)_34px] items-start gap-3">
-                      <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary/[0.08] text-primary">
-                        <UserRound className="size-5" />
+                    <div className="grid grid-cols-[36px_minmax(0,1fr)_32px] items-center gap-2.5">
+                      <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/[0.07] text-primary">
+                        <UserRound className="size-4" />
                       </div>
-
                       <div className="min-w-0 text-left">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="truncate text-[16px] font-semibold leading-5">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <h2 className="truncate text-[14px] font-semibold leading-5 sm:text-[15px]">
                             {item.penyewa_nama ?? "Penyewa tidak ditemukan"}
                           </h2>
                           <Badge
                             variant={rentalStatusVariant()}
-                            className="shrink-0 rounded-full bg-primary/[0.08] px-2.5 py-1 text-[11px] font-medium text-primary"
+                            className="shrink-0 rounded-full bg-primary/[0.08] px-2 py-0.5 text-[10px] font-medium text-primary"
                           >
                             {semanticRentalLabel(item.status)}
                           </Badge>
                         </div>
-                        <p className="mt-1 text-xs text-muted-foreground">{item.nomor_penyewaan}</p>
+                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{item.nomor_penyewaan}</p>
                       </div>
-
-                      <span className="grid size-9 place-items-center rounded-full bg-muted/70 text-foreground/80">
+                      <span className="grid size-8 place-items-center rounded-full bg-muted/70 text-foreground/80">
                         <ChevronDown className="size-4" />
                       </span>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-3 divide-x rounded-2xl border border-border/60 bg-background/70">
-                      <div className="min-w-0 px-2.5 py-2.5 sm:px-3">
-                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <div className="mt-2.5 grid grid-cols-2 gap-2 lg:grid-cols-3">
+                      <div className="col-span-2 min-w-0 rounded-xl border border-border/60 bg-background/65 px-3 py-2 lg:col-span-1">
+                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                           <CalendarDays className="size-3.5 shrink-0" />
                           <span>Jadwal</span>
                         </div>
-                        <p className="mt-1 truncate text-[13px] font-semibold leading-5">
-                          {formatRentalDateTime(item.jadwal_mulai)}
-                        </p>
-                        <p className="truncate text-[11px] text-muted-foreground">
-                          → {formatRentalDateTime(item.jadwal_kembali)}
+                        <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1 text-[12px] font-semibold leading-4 sm:text-[13px]">
+                          <span>{formatRentalDateTime(item.jadwal_mulai)}</span>
+                          <span className="text-muted-foreground">→</span>
+                          <span>{formatRentalDateTime(item.jadwal_kembali)}</span>
                         </p>
                       </div>
 
-                      <div className="min-w-0 px-2.5 py-2.5 sm:px-3">
-                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <div className="min-w-0 rounded-xl border border-border/60 bg-background/65 px-3 py-2">
+                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                           <WalletCards className="size-3.5 shrink-0" />
                           <span>Total</span>
                         </div>
-                        <p className="mt-1 truncate text-[13px] font-semibold leading-5">
+                        <p className="mt-1 truncate text-[13px] font-semibold leading-4 tabular-nums">
                           {formatRentalMoney(item.total_amount, item.currency_code)}
                         </p>
                       </div>
 
-                      <div className="min-w-0 px-2.5 py-2.5 sm:px-3">
-                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <div className="min-w-0 rounded-xl border border-border/60 bg-background/65 px-3 py-2">
+                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                           <Package className="size-3.5 shrink-0" />
                           <span>Isi sewa</span>
                         </div>
-                        <p className="mt-1 truncate text-[13px] font-semibold leading-5">
-                          {item.lines.length} {item.lines.length === 1 ? "jenis" : "jenis"}
+                        <p className="mt-1 truncate text-[13px] font-semibold leading-4">
+                          {item.lines.length} jenis
+                          <span className="ml-1 font-normal text-[11px] text-muted-foreground">· {item.assignment_count} unit</span>
                         </p>
-                        <p className="truncate text-[11px] text-muted-foreground">{item.assignment_count} unit ditetapkan</p>
                       </div>
                     </div>
                   </div>
@@ -550,12 +465,9 @@ export function RentalList() {
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <p className="font-semibold">Barang & paket yang disewa</p>
-                          <p className="text-xs text-muted-foreground">
-                            Detail barang muncul setelah baris dibuka.
-                          </p>
                         </div>
                         <Badge variant="outline" className="shrink-0 rounded-full">
-                          {item.lines.length} line
+                          {item.lines.length} jenis
                         </Badge>
                       </div>
 
@@ -582,8 +494,6 @@ export function RentalList() {
                         </Button>
                       ) : null}
                     </div>
-
-                    <p className="hidden text-xs text-muted-foreground sm:block">Ringkasan: {detailSummary}</p>
                   </div>
                 </AccordionContent>
               </AccordionItem>
@@ -592,33 +502,31 @@ export function RentalList() {
         </Accordion>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-        <span className="whitespace-nowrap text-muted-foreground">
-          {query.data?.total ?? 0} penyewaan · Halaman {filters.page} dari {totalPages}
-        </span>
-        <div className="flex shrink-0 gap-1.5">
-          <Button
-            variant="outline"
-            className="h-9 rounded-xl px-3 text-xs"
-            disabled={filters.page <= 1}
-            onClick={() => setFilters((current) => ({ ...current, page: current.page - 1 }))}
-          >
-            Sebelumnya
-          </Button>
-          <Button
-            variant="outline"
-            className="h-9 rounded-xl px-3 text-xs"
-            disabled={filters.page >= totalPages}
-            onClick={() => setFilters((current) => ({ ...current, page: current.page + 1 }))}
-          >
-            Berikutnya
-          </Button>
+      {totalPages > 1 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+          <span className="whitespace-nowrap text-muted-foreground">
+            {query.data?.total ?? 0} penyewaan · Halaman {filters.page} dari {totalPages}
+          </span>
+          <div className="flex shrink-0 gap-1.5">
+            <Button
+              variant="outline"
+              className="h-9 rounded-xl px-3 text-xs"
+              disabled={filters.page <= 1}
+              onClick={() => setFilters((current) => ({ ...current, page: current.page - 1 }))}
+            >
+              Sebelumnya
+            </Button>
+            <Button
+              variant="outline"
+              className="h-9 rounded-xl px-3 text-xs"
+              disabled={filters.page >= totalPages}
+              onClick={() => setFilters((current) => ({ ...current, page: current.page + 1 }))}
+            >
+              Berikutnya
+            </Button>
+          </div>
         </div>
-      </div>
-
-      <div className="sr-only" aria-hidden="true">
-        <Filter />
-      </div>
+      ) : null}
     </div>
   );
 }

@@ -9,6 +9,40 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
+export function FinanceInfoPopover({
+  label,
+  title,
+  children,
+  align = "end",
+}: {
+  label: string;
+  title: string;
+  children: React.ReactNode;
+  align?: "start" | "center" | "end";
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="size-6 rounded-full text-muted-foreground hover:text-foreground"
+          aria-label={label}
+        >
+          <CircleAlert className="size-3.5" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align={align} className="w-[min(300px,calc(100vw-28px))] p-3">
+        <div className="space-y-1">
+          <p className="text-[11px] font-bold">{title}</p>
+          <div className="text-[10px] leading-4 text-muted-foreground">{children}</div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function FinanceShell({
   eyebrow = "Keuangan",
   title,

@@ -390,7 +390,7 @@ export const CatalogList = () => {
               </Button>
             </div>
             <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-              Kelola satu katalog untuk barang sewa, barang jual, atau keduanya. Ketersediaan dan harga mengikuti channel serta mode inventaris masing-masing.
+              Kelola barang yang disewakan atau dijual.
             </p>
           </header>
 
@@ -552,7 +552,7 @@ export const CatalogList = () => {
             <SheetContent side="bottom" className="max-h-[88vh] rounded-t-3xl p-0">
               <SheetHeader className="border-b px-4 py-4 text-left">
                 <SheetTitle>Filter Katalog</SheetTitle>
-                <SheetDescription>Gunakan filter untuk mempersempit daftar barang tanpa mengubah data katalog.</SheetDescription>
+                <SheetDescription>Pilih kategori, status, tampilan, atau urutan barang.</SheetDescription>
               </SheetHeader>
               <div className="grid gap-4 overflow-y-auto p-4">
                 <label className="grid gap-1.5 text-sm">
@@ -686,7 +686,7 @@ export const CatalogList = () => {
             <div>
               <p className="text-sm font-medium text-muted-foreground">Katalog · Paket Sewa</p>
               <h2 className="text-[26px] font-bold tracking-tight">Paket Sewa</h2>
-              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Lihat paket yang ditawarkan, barang/varian yang termasuk, jumlah komponen, dan tarif paket yang tercatat.</p>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Lihat isi dan tarif setiap paket sewa.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button asChild className="rounded-xl"><Link to={paths.katalogPackageCreate}><Plus />Buat Paket</Link></Button>
@@ -696,7 +696,7 @@ export const CatalogList = () => {
             <Card className="rounded-2xl shadow-sm">
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-base"><Boxes className="size-5" />Paket Sewa</CardTitle>
-                <p className="text-sm text-muted-foreground">Daftar paket yang sudah dibuat untuk usaha ini. Pilih paket untuk melihat komponen dan tarifnya.</p>
+                <p className="text-sm text-muted-foreground">Pilih paket untuk melihat isi dan harganya.</p>
               </CardHeader>
               <CardContent className="space-y-2">
                 {packages.isPending ? (
@@ -750,7 +750,7 @@ export const CatalogList = () => {
 
             <Card className="rounded-2xl shadow-sm">
               {!selectedPackageId ? (
-                <CardContent className="flex min-h-72 flex-col items-center justify-center p-6 text-center"><Boxes className="size-9 text-muted-foreground" /><p className="mt-3 font-semibold">Pilih Paket Sewa</p><p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">Rincian paket akan menampilkan barang/varian yang menjadi komponen, jumlahnya, deskripsi, dan tarif paket yang tercatat.</p></CardContent>
+                <CardContent className="flex min-h-72 flex-col items-center justify-center p-6 text-center"><Boxes className="size-9 text-muted-foreground" /><p className="mt-3 font-semibold">Pilih Paket Sewa</p><p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">Isi, jumlah barang, dan harga paket akan ditampilkan di sini.</p></CardContent>
               ) : packageDetails.isPending ? (
                 <CardContent className="space-y-3 p-5"><Skeleton className="h-24 rounded-2xl" /><Skeleton className="h-36 rounded-2xl" /><Skeleton className="h-28 rounded-2xl" /></CardContent>
               ) : packageDetails.error ? (

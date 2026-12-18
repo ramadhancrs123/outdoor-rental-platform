@@ -38,7 +38,7 @@ export function InventoryPackageAvailabilityView({
           <Package className="size-8 text-muted-foreground" />
           <p className="font-semibold">Belum ada paket aktif</p>
           <p className="max-w-md text-sm text-muted-foreground">
-            Paket dihitung dari komposisi katalog dan ketersediaan unit fisik saat ini.
+            Kesiapan paket mengikuti jumlah unit yang tersedia untuk setiap barang di dalamnya.
           </p>
         </CardContent>
       </Card>
@@ -104,7 +104,7 @@ export function InventoryPackageAvailabilityView({
               ) : (
                 <p className="text-xs font-medium text-destructive">
                   {pkg.limiting_component_name
-                    ? "Terbatas pada " + pkg.limiting_component_name
+                    ? "Stok terbatas pada " + pkg.limiting_component_name
                     : "Komponen belum mencukupi"}
                 </p>
               )}
@@ -119,7 +119,7 @@ export function InventoryPackageAvailabilityView({
                   <div className="min-w-0">
                     <p className="truncate text-xs font-medium">{component.nama}</p>
                     <p className="text-[10px] text-muted-foreground">
-                      Butuh {component.required_quantity} · Siap {component.ready_quantity}
+                      Dibutuhkan {component.required_quantity} · Tersedia {component.ready_quantity}
                     </p>
                   </div>
                   <span

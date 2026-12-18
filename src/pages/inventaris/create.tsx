@@ -228,7 +228,7 @@ export function InventoryCreate() {
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!context.data?.usahaId) throw new Error("Konteks Usaha belum siap.");
+      if (!context.data?.usahaId) throw new Error("Data usaha belum tersedia.");
       if (!commandRef.current) commandRef.current = createClientId();
 
       let varianBarangId = form.varianBarangId ?? null;
@@ -269,7 +269,7 @@ export function InventoryCreate() {
               ? createdVariant.varian_barang_id
               : null;
             if (!createdVariantId) {
-              throw new Error("Varian telah diproses tetapi ID-nya belum diterima. Periksa status varian sebelum mencoba kembali.");
+              throw new Error("Varian sudah diproses, tetapi datanya belum tersedia. Periksa Katalog sebelum mencoba kembali.");
             }
             varianBarangId = createdVariantId;
             variantCreationKeyRef.current = null;
@@ -403,7 +403,7 @@ export function InventoryCreate() {
         if (variantResult.state === "committed" && variantResult.response) {
           const response = variantResult.response as unknown as { varian_barang_id?: string };
           if (!response.varian_barang_id) {
-            setFeedback("Pembuatan varian tercatat, tetapi ID varian tidak tersedia. Jangan buat varian kedua; periksa Katalog.");
+            setFeedback("Varian sudah tercatat, tetapi datanya belum tersedia. Jangan buat varian kedua; periksa Katalog.");
             return;
           }
           setForm((current) => ({ ...current, varianBarangId: response.varian_barang_id! }));
@@ -501,7 +501,7 @@ export function InventoryCreate() {
     return (
       <Alert variant="destructive">
         <AlertTitle>Inventaris belum siap</AlertTitle>
-        <AlertDescription>{context.error?.message ?? "Konteks Usaha belum tersedia."}</AlertDescription>
+        <AlertDescription>{context.error?.message ?? "Data usaha belum tersedia."}</AlertDescription>
       </Alert>
     );
   }
@@ -522,15 +522,15 @@ export function InventoryCreate() {
             <div>
               <h1 className="text-xl font-semibold">Mendaftarkan Unit</h1>
               <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">
-                Tindakan dikirim sebagai transaksi sistem. Jangan kirim tindakan yang sama lagi selama hasil belum jelas.
+                Pendaftaran sedang diproses. Jangan mengirim ulang sebelum status pendaftaran diperiksa.
               </p>
             </div>
             <div className="grid w-full gap-2 text-left text-sm">
               {[
-                "Validasi tenant dan katalog",
-                "Membuat unit physical truth",
-                "Menyimpan riwayat + audit + outbox",
-                "Finalisasi idempotency",
+                "Memeriksa data usaha dan barang",
+                "Mendaftarkan unit fisik",
+                "Mencatat pendaftaran dan riwayat unit",
+                "Memastikan hasil pendaftaran tersimpan",
               ].map((step) => (
                 <div key={step} className="flex items-center gap-3 rounded-xl border p-3">
                   <Check className="size-4 text-primary" />
@@ -579,7 +579,7 @@ export function InventoryCreate() {
               </div>
             ) : null}
             <p className="max-w-md text-xs leading-5 text-muted-foreground">
-              Serial number produsen tidak dibuat secara artifisial. Bila tersedia pada barang fisik, nomor tersebut dapat dicatat di detail unit. Pemeriksaan terstruktur tetap dilakukan setelah pengembalian.
+              Nomor seri hanya dicatat bila memang tercantum pada barang fisik. Pemeriksaan kondisi berikutnya dilakukan saat unit dikembalikan.
             </p>
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
               <Button className="h-11 min-w-44 rounded-xl" onClick={() => createdId && navigate(paths.inventaris + "/" + createdId)}>Lihat Detail Unit</Button>
@@ -641,7 +641,7 @@ export function InventoryCreate() {
             <Badge variant="secondary" className="rounded-full">Aman digunakan</Badge>
           </div>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            Daftarkan satu atau beberapa unit fisik sekaligus. Kode unit dibuat otomatis untuk setiap unit; pembelian hanya menjadi referensi opsional.
+            Daftarkan satu atau beberapa unit sekaligus. Kode unit dibuat otomatis. Catatan pembelian dapat dipilih sebagai asal unit bila tersedia.
           </p>
         </div>
       </header>
@@ -664,7 +664,7 @@ export function InventoryCreate() {
 
       {products.error || variants.error || locations.error ? (
         <Alert variant="destructive">
-          <AlertTitle>Referensi Inventaris belum lengkap</AlertTitle>
+          <AlertTitle>Data barang belum lengkap</AlertTitle>
           <AlertDescription>
             Produk, varian, atau lokasi tidak dapat dimuat. Periksa koneksi dan segarkan sebelum melanjutkan.
           </AlertDescription>
@@ -678,8 +678,8 @@ export function InventoryCreate() {
               <CardTitle className="text-base">{formStep === 1 ? "Identitas fisik" : "Lokasi & perolehan"}</CardTitle>
               <p className="text-sm text-muted-foreground">
                 {formStep === 1
-                  ? "Tentukan barang dan identitas unit yang akan diregistrasikan."
-                  : "Lengkapi konteks penyimpanan dan asal unit sebelum review."}
+                  ? "Pilih barang dan varian yang sesuai dengan unit fisik."
+                  : "Atur lokasi dan asal perolehan unit sebelum melanjutkan."}
               </p>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -804,15 +804,15 @@ export function InventoryCreate() {
                           className="size-16 shrink-0 rounded-lg object-cover"
                         />
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold">Foto representatif varian</p>
+                          <p className="text-xs font-semibold">Foto varian</p>
                           <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                            Foto ini digunakan bersama seluruh unit pada varian yang sama. Foto fisik asli dapat ditambahkan dari detail unit.
+                            Foto ini digunakan bersama oleh semua unit dengan varian yang sama. Foto fisik unit dapat ditambahkan dari detail unit.
                           </p>
                         </div>
                       </div>
                     ) : (
                       <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-                        Varian ini belum memiliki foto representatif. Unit tetap dapat didaftarkan; foto dapat ditambahkan dari Katalog.
+                        Varian ini belum memiliki foto. Unit tetap dapat didaftarkan; foto dapat ditambahkan melalui Katalog.
                       </p>
                     )}
                     {inventoryVariantAttributeEntries(selectedVariant.atribut_pembeda).length > 0 ? (
@@ -839,7 +839,7 @@ export function InventoryCreate() {
                     <div>
                       <p className="text-sm font-semibold">Tambah varian untuk {selectedProduct?.nama}</p>
                       <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-                        Varian baru akan menjadi bagian dari barang induk ini. Tidak ada barang katalog baru yang dibuat.
+                        Varian baru akan ditambahkan ke barang yang dipilih.
                       </p>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-3">
@@ -886,7 +886,7 @@ export function InventoryCreate() {
                           aria-label="Tarif sewa per 1 hari"
                         />
                         <span className="text-[11px] font-normal leading-5 text-muted-foreground">
-                          Tarif aktif ini langsung ditautkan ke varian baru. Durasi lain dapat ditambahkan dari Katalog → Tarif.
+                          Tarif aktif ini langsung ditautkan ke varian baru. Periode sewa lainnya dapat ditambahkan melalui Katalog → Tarif.
                         </span>
                         {!validVariantTariff ? <span className="text-[11px] font-medium text-destructive">Masukkan nominal tarif yang valid, termasuk 0 bila gratis.</span> : null}
                       </label>
@@ -963,9 +963,9 @@ export function InventoryCreate() {
                 </div>
 
                 <div className="rounded-2xl border bg-muted/20 px-4 py-3">
-                  <p className="text-xs font-semibold">Serial number produsen</p>
+                  <p className="text-xs font-semibold">Nomor seri barang</p>
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    Tidak dibuat secara artifisial oleh sistem. Bila unit memiliki serial number fisik, data dapat dilengkapi kemudian pada detail unit.
+                    Isi nomor seri sesuai yang tercantum pada barang fisik. Bila tidak tersedia, bagian ini boleh dilengkapi nanti melalui detail unit.
                   </p>
                 </div>
               </div>
@@ -1031,7 +1031,7 @@ export function InventoryCreate() {
                   <div className="space-y-3 rounded-xl border p-3">
                     <div>
                       <p className="text-xs font-semibold">Pilih pembelian</p>
-                      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Jumlah akan terisi otomatis dari jumlah yang belum terhubung ke inventaris. Jumlah tetap dapat disesuaikan bila kondisi fisik berbeda.</p>
+                      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Jumlah awal mengikuti sisa unit pada catatan pembelian. Sesuaikan bila jumlah fisik yang diterima berbeda.</p>
                     </div>
                     <div className="relative">
                       <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -1075,7 +1075,7 @@ export function InventoryCreate() {
                             >
                               <p className="text-sm font-medium">{line.barang_nama ?? line.deskripsi ?? "Barang pembelian"}</p>
                               <p className="mt-0.5 text-xs text-muted-foreground">
-                                {line.varian_nama ?? "Tanpa varian"} · catatan {line.jumlah} unit · {line.registered_unit_count ?? 0} terhubung
+                                {line.varian_nama ?? "Tanpa varian"} · jumlah {line.jumlah} unit · {line.registered_unit_count ?? 0} sudah didaftarkan
                               </p>
                             </button>
                           ))}
@@ -1087,19 +1087,19 @@ export function InventoryCreate() {
                         <CircleAlert className="size-4" />
                         <AlertTitle>{quantityExceedsPurchaseReference ? "Periksa kesesuaian jumlah" : "Referensi pembelian"}</AlertTitle>
                         <AlertDescription>
-                          Catatan pembelian: {selectedPurchaseLine.jumlah} unit; sudah terhubung: {selectedPurchaseRegistered}; sisa acuan: {selectedPurchaseRemaining}.
+                          Jumlah pada pembelian: {selectedPurchaseLine.jumlah} unit; sudah didaftarkan: {selectedPurchaseRegistered}; sisa: {selectedPurchaseRemaining} unit.
                           {selectedPurchaseLine.quantity_needs_review
-                            ? " Jumlah pada catatan pembelian perlu diperiksa. Pastikan jumlah fisik benar; peringatan ini tidak mengunci pendaftaran."
+                            ? " Jumlah pada pembelian perlu diperiksa. Pastikan jumlah fisik benar sebelum melanjutkan."
                             : quantityExceedsPurchaseReference
-                              ? " Jumlah di atas sisa catatan. Pastikan barang fisik memang tersedia; peringatan ini tidak mengunci pendaftaran."
-                              : " Jumlah awal diisi otomatis berdasarkan sisa catatan pembelian."}
+                              ? " Jumlah melebihi sisa pada pembelian. Pastikan seluruh unit benar-benar sudah diterima."
+                              : " Jumlah awal mengikuti sisa pada catatan pembelian."}
                         </AlertDescription>
                       </Alert>
                     ) : null}
                   </div>
                 ) : (
                   <p className="rounded-xl border bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">
-                    Untuk barang dari stok awal, hibah, atau sumber lain, pilih mode ini. Tidak perlu membuat pembelian terlebih dahulu.
+                    Pilih opsi ini untuk unit dari stok awal, hibah, atau sumber lain yang bukan berasal dari pembelian.
                   </p>
                 )}
               </div>
@@ -1118,7 +1118,7 @@ export function InventoryCreate() {
                   className="h-11 rounded-xl"
                 />
                 <p className="text-[11px] leading-5 text-muted-foreground">
-                  Setiap unit memperoleh ID dan kode unit unik secara otomatis. Maksimal 250 unit per pendaftaran. Serial number produsen tidak dibuat secara palsu; isi di detail unit bila tersedia secara fisik.
+                  Setiap unit mendapat kode unik secara otomatis. Maksimal 250 unit per pendaftaran. Nomor seri dapat diisi melalui detail unit bila tersedia.
                 </p>
                 {!validJumlahUnit ? <p className="text-xs text-destructive">Masukkan bilangan bulat antara 1 dan 250.</p> : null}
               </div>
@@ -1140,9 +1140,9 @@ export function InventoryCreate() {
 
           <Alert className="border-primary/15 bg-primary/[0.03]">
             <ShieldCheck className="size-4" />
-            <AlertTitle>Registrasi adalah konfirmasi kelayakan awal</AlertTitle>
+            <AlertTitle>Pastikan Unit Layak Digunakan</AlertTitle>
             <AlertDescription>
-              Sebelum menekan Daftarkan Unit, admin memastikan benda fisik sudah layak digunakan. Sistem tidak membuat acquisition inspection terpisah; Pemeriksaan terstruktur digunakan setelah return.
+              Pastikan setiap unit dalam kondisi layak sebelum didaftarkan. Pemeriksaan berikutnya dilakukan saat unit dikembalikan dari penyewaan.
             </AlertDescription>
           </Alert>
         </>
@@ -1203,7 +1203,7 @@ export function InventoryCreate() {
                   <p className="mt-1 font-semibold">{sourceMode === "purchase" ? (selectedPurchaseLine ? "Pembelian terkait" : "Pembelian belum dipilih") : "Input manual / non-pembelian"}</p>
                 </div>
                 <div className="rounded-2xl border bg-muted/20 p-4">
-                  <p className="text-xs text-muted-foreground">Serial number</p>
+                  <p className="text-xs text-muted-foreground">Nomor seri</p>
                   <p className="mt-1 font-semibold">Dicatat kemudian bila tersedia</p>
                 </div>
                 <div className="rounded-2xl border bg-muted/20 p-4">

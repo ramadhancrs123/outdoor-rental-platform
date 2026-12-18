@@ -1,14 +1,25 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const useQueryMock = vi.hoisted(() => vi.fn());
+const reactQueryMocks = vi.hoisted(() => ({
+  useQuery: vi.fn(),
+  useMutation: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+  invalidateQueries: vi.fn(),
+  useQueryClient: vi.fn(() => ({ invalidateQueries: reactQueryMocks.invalidateQueries })),
+}));
 
-vi.mock("@tanstack/react-query", () => ({ useQuery: useQueryMock }));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: reactQueryMocks.useQuery,
+  useMutation: reactQueryMocks.useMutation,
+  useQueryClient: reactQueryMocks.useQueryClient,
+}));
 vi.mock("@/features/katalog", () => ({
   getCatalogContext: vi.fn(),
   getCatalogMediaUrl: vi.fn(() => "https://media.example.test/carrier-cover.jpg"),
   getCatalogProduct: vi.fn(),
+  setCatalogProductStatus: vi.fn(),
+  setCatalogProductVisibility: vi.fn(),
 }));
 
 import { CatalogShow } from "@/pages/katalog/show";
@@ -92,18 +103,21 @@ const product: CatalogProductDetail = {
   package_references: [],
 };
 
-function renderDetail() {
-  useQueryMock
-    .mockReturnValueOnce({
-      data: { usahaId: "usaha-1", usahaName: "Akasha Store", usahaSlug: "akasha-store" },
-      isPending: false,
-      error: null,
-    })
-    .mockReturnValueOnce({
-      data: product,
-      isPending: false,
-      error: null,
-    });
+function renderDetail(detail: CatalogProductDetail = product) {
+  reactQueryMocks.useQuery.mockImplementation((options: { queryKey: unknown[] }) => (
+    options.queryKey[1] === "context"
+      ? {
+          data: { usahaId: "usaha-1", usahaName: "Akasha Store", usahaSlug: "akasha-store" },
+          isPending: false,
+          error: null,
+        }
+      : {
+          data: detail,
+          isPending: false,
+          error: null,
+          refetch: vi.fn(),
+        }
+  ));
 
   return render(
     <MemoryRouter initialEntries={["/katalog/show/product-1"]}>
@@ -116,7 +130,10 @@ function renderDetail() {
 
 describe("Catalog product detail responsive layout", () => {
   beforeEach(() => {
-    useQueryMock.mockReset();
+    reactQueryMocks.useQuery.mockReset();
+    reactQueryMocks.useMutation.mockClear();
+    reactQueryMocks.invalidateQueries.mockReset();
+    reactQueryMocks.useQueryClient.mockClear();
   });
 
   it("keeps the product identity and information compact with a readable mobile layout", () => {
@@ -136,43 +153,37 @@ describe("Catalog product detail responsive layout", () => {
     expect(screen.getByText("Deskripsi dan ringkasan")).toBeInTheDocument();
     expect(screen.getByText("Tarif aktif")).toBeInTheDocument();
     expect(container.querySelector('img[alt="Cover Carrier"]')?.className).toContain("object-contain");
+    expect(screen.getByRole("button", { name: "Nonaktifkan" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tampilkan" })).toBeInTheDocument();
+  });
+
+  it("confirms a product status action directly from the catalog detail", async () => {
+    renderDetail();
+
+    fireEvent.click(screen.getByRole("button", { name: "Nonaktifkan" }));
+
+    expect(await screen.findByRole("heading", { name: "Nonaktifkan barang?" })).toBeInTheDocument();
+    expect(screen.getByText(/Data barang, unit fisik, dan histori tetap tersimpan/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Konfirmasi" })).toBeInTheDocument();
   });
 
   it("keeps the legacy media warning outside the responsive media grid", () => {
-    useQueryMock
-      .mockReturnValueOnce({
-        data: { usahaId: "usaha-1", usahaName: "Akasha Store", usahaSlug: "akasha-store" },
-        isPending: false,
-        error: null,
-      })
-      .mockReturnValueOnce({
-        data: {
-          ...product,
-          media: [...product.media, {
-            barang_media_id: "legacy-media",
-            usaha_id: "usaha-1",
-            barang_id: "product-1",
-            storage_bucket: "legacy-product-bucket",
-            storage_path: "legacy/carrier.jpg",
-            media_type: "image/jpeg",
-            urutan: 2,
-            is_cover: false,
-            status: "valid",
-          }],
-        },
-        isPending: false,
-        error: null,
-      });
+    renderDetail({
+      ...product,
+      media: [...product.media, {
+        barang_media_id: "legacy-media",
+        usaha_id: "usaha-1",
+        barang_id: "product-1",
+        storage_bucket: "legacy-product-bucket",
+        storage_path: "legacy/carrier.jpg",
+        media_type: "image/jpeg",
+        urutan: 2,
+        is_cover: false,
+        status: "valid",
+      }],
+    });
 
-    render(
-      <MemoryRouter initialEntries={["/katalog/show/product-1"]}>
-        <Routes>
-          <Route path="/katalog/show/:id" element={<CatalogShow />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-
-    const warning = screen.getByText("Referensi media lama tidak tersedia").closest('[role="alert"]');
+    const warning = screen.getByText("Beberapa foto lama belum dapat ditampilkan").closest('[role="alert"]');
     const mediaSection = screen.getByRole("region", { name: "Media dan informasi produk" });
 
     expect(warning).toBeTruthy();

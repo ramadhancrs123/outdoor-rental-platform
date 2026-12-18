@@ -82,6 +82,17 @@ describe("AKASHA SMART BOOKING admin service contract", () => {
     });
   });
 
+  test("admin cancellation uses the existing status command with optimistic revision", async () => {
+    rpcMock.mockResolvedValue({ data: { smart_booking_id: "booking-1", workflow_status: "cancelled", revision: 11 }, error: null });
+    await expect(setAkashaSmartBookingStatus({
+      smartBookingId: "booking-1", targetStatus: "cancelled", expectedRevision: 10,
+    })).resolves.toEqual({ smart_booking_id: "booking-1", workflow_status: "cancelled", revision: 11 });
+    expect(rpcMock).toHaveBeenCalledWith("admin_set_akasha_smart_booking_status", {
+      p_smart_booking_id: "booking-1", p_target_status: "cancelled",
+      p_expected_revision: 10, p_note: null,
+    });
+  });
+
   test("credential rotation requests a fresh code and private link through a keyed command", async () => {
     const result = {
       smart_booking_id: "booking-1", credential_version: 2, access_code: "AKS12345",

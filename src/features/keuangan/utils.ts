@@ -17,6 +17,10 @@ const FINANCE_SOURCE_LABELS: Record<string, string> = {
   operational: "Operasional",
   other: "Lainnya",
   manual: "Manual",
+  transfer: "Transfer Akun",
+  transfer_akun: "Transfer Antar Akun",
+  stakeholder_cash_segregation: "Transfer Pribadi Pengelola",
+  operator_withdrawal: "Pencairan Hasil Pengelola",
 };
 
 export function semanticFinanceLabel(value: string | null | undefined) {
@@ -228,4 +232,22 @@ export function formatFinanceTimezone(timezone: string) {
   } catch {
     return timezone;
   }
+}
+/**
+ * Maximum amount that can leave one operational account while keeping the
+ * business-wide operational balance at or above its configured minimum.
+ */
+export function getSafeCashTransferLimit(
+  sourceAccountBalance: number,
+  totalOperationalBalance: number,
+  minimumReserve: number,
+) {
+  if (
+    !Number.isFinite(sourceAccountBalance) ||
+    !Number.isFinite(totalOperationalBalance) ||
+    !Number.isFinite(minimumReserve)
+  ) return 0;
+
+  const availableAboveReserve = Math.max(0, totalOperationalBalance - Math.max(0, minimumReserve));
+  return Math.max(0, Math.min(Math.max(0, sourceAccountBalance), availableAboveReserve));
 }

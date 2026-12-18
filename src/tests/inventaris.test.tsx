@@ -7,6 +7,16 @@ import { InventoryProductShow } from "@/pages/inventaris/product";
 import { InventoryShow } from "@/pages/inventaris/show";
 import { mockViewport } from "./viewport";
 
+const catalogMock = vi.hoisted(() => ({
+  getCatalogProduct: vi.fn(),
+  setCatalogProductStatus: vi.fn(),
+}));
+
+vi.mock("@/features/katalog", () => ({
+  getCatalogProduct: catalogMock.getCatalogProduct,
+  setCatalogProductStatus: catalogMock.setCatalogProductStatus,
+}));
+
 const serviceMock = vi.hoisted(() => ({
   getInventarisContext: vi.fn(), getInventoryProductDetail: vi.fn(), listInventoryUnitMediaForUnits: vi.fn(), listInventoryLocations: vi.fn(), listInventoryProducts: vi.fn(), listInventoryProductOverview: vi.fn(), listInventoryPackageAvailability: vi.fn(), listInventoryVariants: vi.fn(), listInventoryUnits: vi.fn(), getInventoryUnit: vi.fn(), getInventoryOperationalContext: vi.fn(),
   getInventoryStateCapabilities: vi.fn(() => ({ read: true, mutation: true, commands: ["register_inventory_unit", "move_inventory_unit", "mark_inventory_unit_ready", "command_mark_inventory_unit_inspection_pending", "command_reconcile_inventory_unit_mutation"], queries: ["listInventoryUnits", "getInventoryUnit", "lookupInventoryUnitByQr", "findInventoryUnitCandidates", "getInventoryOperationalContext"], reason: "Inventaris trusted command aktif." })),
@@ -36,6 +46,8 @@ function renderWithQuery(element: React.ReactNode) { const client = new QueryCli
 
 describe("Inventaris read-side", () => {
   beforeEach(() => {
+    catalogMock.getCatalogProduct.mockReset().mockResolvedValue({ updated_at: "2026-11-10T00:00:00.000Z" });
+    catalogMock.setCatalogProductStatus.mockReset().mockResolvedValue({ status: "inactive" });
     serviceMock.getInventarisContext.mockReset();
     serviceMock.getInventoryProductDetail.mockReset();
     serviceMock.listInventoryUnitMediaForUnits.mockReset();
@@ -76,6 +88,62 @@ describe("Inventaris read-side", () => {
     expect((await screen.findAllByText("TD4P-001")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Tenda Dome 4P").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Gudang Utama").length).toBeGreaterThan(0);
+  });
+
+  test("product inventory exposes a safe enable/disable action for the catalog item", async () => {
+    serviceMock.getInventarisContext.mockResolvedValue(context);
+    serviceMock.listInventoryProducts.mockResolvedValue([{
+      barang_id: "barang-01",
+      nama: "Carrier 45 L",
+      slug: "carrier-45-l",
+      status: "active",
+    }]);
+    serviceMock.listInventoryProductOverview.mockResolvedValue([{
+      barang_id: "barang-01",
+      nama: "Carrier 45 L",
+      slug: "carrier-45-l",
+      status: "active",
+      kategori_nama: "Tas & Carrier",
+      total_unit: 4,
+      ready_unit: 3,
+      rented_unit: 1,
+      attention_unit: 0,
+      inspection_pending_unit: 0,
+      maintenance_unit: 0,
+      damaged_unit: 0,
+      lost_unit: 0,
+      inactive_unit: 0,
+      variant_count: 0,
+      latest_unit_updated_at: "2026-11-10T00:00:00.000Z",
+      cover_url: null,
+    }]);
+    serviceMock.listInventoryVariants.mockResolvedValue([]);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/inventaris?mode=products"]}>
+          <Routes><Route path="/inventaris" element={<InventoryList />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Carrier 45 L");
+    const actionTrigger = screen.getByRole("button", { name: "Aksi Carrier 45 L" });
+    fireEvent.pointerDown(actionTrigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+    fireEvent.click(actionTrigger);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Nonaktifkan barang" }));
+
+    expect(screen.getByRole("heading", { name: "Nonaktifkan barang?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Konfirmasi" }));
+
+    await waitFor(() => expect(catalogMock.setCatalogProductStatus).toHaveBeenCalledWith(
+      "usaha-a",
+      "barang-01",
+      "inactive",
+      "2026-11-10T00:00:00.000Z",
+      expect.objectContaining({ idempotencyKey: expect.stringContaining("inventory-product-status-") }),
+    ));
   });
 
   test("product inventory view paginates product cards and filters by its matching variant", async () => {
@@ -178,9 +246,9 @@ describe("Inventaris read-side", () => {
     expect(screen.getByRole("button", { name: "Ekspor" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Filter status" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Filter lokasi" })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Cari kode unit, serial, barang, varian, ...")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Cari kode unit, nomor seri, barang, varian, lokasi, atau status…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Semua unit$/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Sewakan$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Siap secara fisik$/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Sedang Disewa$/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Perhatian$/ })).toBeInTheDocument();
   });

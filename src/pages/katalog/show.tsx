@@ -1,17 +1,25 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Edit3, ImageOff, RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { Link, useParams } from "react-router";
+import { toast } from "sonner";
+import { createClientId } from "@/lib/client-id";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getCatalogContext, getCatalogMediaUrl, getCatalogProduct } from "@/features/katalog";
+import { getCatalogContext, getCatalogMediaUrl, getCatalogProduct, setCatalogProductStatus, setCatalogProductVisibility } from "@/features/katalog";
 import { CATALOG_PRODUCT_MEDIA_BUCKET } from "@/features/katalog/types";
 import { catalogStatusLabel, formatCatalogMoney, formatTariffDuration } from "@/features/katalog/utils";
 import { paths } from "@/routes/paths";
 import "./show.css";
+
+type ProductTransition = { kind: "status" | "visibility"; value: "active" | "inactive" | "public" | "internal" };
+
+const commandKey = (prefix: string) => prefix + "-" + createClientId();
 
 const errorMessage = (error: unknown) => {
   if (error instanceof Error) return error.message;
@@ -21,6 +29,9 @@ const errorMessage = (error: unknown) => {
 
 export const CatalogShow = () => {
   const { id } = useParams<{ id: string }>();
+  const queryClient = useQueryClient();
+  const [transition, setTransition] = useState<ProductTransition | null>(null);
+  const [busyKey, setBusyKey] = useState("");
 
   const context = useQuery({
     queryKey: ["katalog", "context"],
@@ -34,6 +45,75 @@ export const CatalogShow = () => {
     enabled: Boolean(context.data?.usahaId && id),
     staleTime: 5_000,
     retry: false,
+  });
+
+  const refreshProduct = async () => {
+    await Promise.all([
+      product.refetch(),
+      queryClient.invalidateQueries({ queryKey: ["katalog", "list"] }),
+      queryClient.invalidateQueries({ queryKey: ["katalog", "products"] }),
+      queryClient.invalidateQueries({ queryKey: ["inventaris"] }),
+    ]);
+  };
+
+  const statusMutation = useMutation({
+    mutationFn: async (status: "active" | "inactive") => {
+      if (!context.data || !product.data) throw new Error("Konteks Katalog belum siap.");
+      setBusyKey("status");
+      return setCatalogProductStatus(
+        context.data.usahaId,
+        product.data.barang_id,
+        status,
+        product.data.updated_at,
+        { idempotencyKey: commandKey("catalog-detail-status") },
+      );
+    },
+    onSuccess: async () => {
+      setBusyKey("");
+      setTransition(null);
+      toast.success("Status barang diperbarui.");
+      await refreshProduct();
+    },
+    onError: (error) => {
+      setBusyKey("");
+      if (errorMessage(error).startsWith("UNKNOWN_OUTCOME:")) {
+        setTransition(null);
+        toast.error("Status sudah dikirim, tetapi hasilnya belum dapat dipastikan. Data sedang diperbarui; periksa status sebelum mencoba kembali.");
+        void refreshProduct();
+      } else {
+        toast.error(errorMessage(error));
+      }
+    },
+  });
+
+  const visibilityMutation = useMutation({
+    mutationFn: async (isPublic: boolean) => {
+      if (!context.data || !product.data) throw new Error("Konteks Katalog belum siap.");
+      setBusyKey("visibility");
+      return setCatalogProductVisibility(
+        context.data.usahaId,
+        product.data.barang_id,
+        isPublic,
+        product.data.updated_at,
+        { idempotencyKey: commandKey("catalog-detail-visibility") },
+      );
+    },
+    onSuccess: async () => {
+      setBusyKey("");
+      setTransition(null);
+      toast.success("Tampilan publik diperbarui.");
+      await refreshProduct();
+    },
+    onError: (error) => {
+      setBusyKey("");
+      if (errorMessage(error).startsWith("UNKNOWN_OUTCOME:")) {
+        setTransition(null);
+        toast.error("Perubahan sudah dikirim, tetapi hasilnya belum dapat dipastikan. Data sedang diperbarui; periksa status sebelum mencoba kembali.");
+        void refreshProduct();
+      } else {
+        toast.error(errorMessage(error));
+      }
+    },
   });
 
   if (context.isPending || product.isPending) {
@@ -109,11 +189,50 @@ export const CatalogShow = () => {
         </Button>
       </header>
 
+      <Card className="rounded-2xl border-border/70 shadow-none">
+        <CardContent className="grid gap-2 p-3 sm:grid-cols-2">
+          <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl bg-muted/30 px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-medium text-muted-foreground">Status barang</p>
+              <Badge variant={item.status === "active" ? "default" : "secondary"} className="mt-1 rounded-full">
+                {catalogStatusLabel(item.status)}
+              </Badge>
+            </div>
+            <Button
+              size="sm"
+              variant={item.status === "active" ? "outline" : "default"}
+              className="h-9 shrink-0 rounded-xl px-3 text-xs"
+              disabled={busyKey !== ""}
+              onClick={() => setTransition({ kind: "status", value: item.status === "active" ? "inactive" : "active" })}
+            >
+              {item.status === "active" ? "Nonaktifkan" : "Aktifkan"}
+            </Button>
+          </div>
+          <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl bg-muted/30 px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-medium text-muted-foreground">Tampilan website</p>
+              <Badge variant="outline" className="mt-1 rounded-full">
+                {item.is_public ? "Publik" : "Internal"}
+              </Badge>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 shrink-0 rounded-xl px-3 text-xs"
+              disabled={busyKey !== ""}
+              onClick={() => setTransition({ kind: "visibility", value: item.is_public ? "internal" : "public" })}
+            >
+              {item.is_public ? "Sembunyikan" : "Tampilkan"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       {unavailableMedia.length > 0 ? (
         <Alert className="rounded-xl px-3 py-2.5">
-          <AlertTitle className="text-xs">Referensi media lama tidak tersedia</AlertTitle>
+          <AlertTitle className="text-xs">Beberapa foto lama belum dapat ditampilkan</AlertTitle>
           <AlertDescription className="text-[11px] leading-4">
-            {unavailableMedia.length} media lama tidak dapat ditampilkan. Media baru tetap menggunakan penyimpanan katalog yang aktif.
+            {unavailableMedia.length} foto lama belum dapat ditampilkan. Foto yang baru ditambahkan tetap tersedia.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -190,7 +309,7 @@ export const CatalogShow = () => {
                 <p className="min-w-0 truncate text-[9px] font-semibold sm:text-xs">{item.kategori?.nama ?? "Tanpa kategori"}</p>
               </div>
               <div className="flex min-w-0 items-center gap-1.5 rounded-lg bg-muted/40 px-2 py-1.5">
-                <p className="w-11 shrink-0 text-[8px] font-medium uppercase tracking-wide text-muted-foreground sm:w-14 sm:text-[9px]">Slug</p>
+                <p className="w-11 shrink-0 text-[8px] font-medium uppercase tracking-wide text-muted-foreground sm:w-14 sm:text-[9px]">Nama tautan</p>
                 <p className="min-w-0 truncate font-mono text-[9px] sm:text-[10px]" title={item.slug}>{item.slug}</p>
               </div>
             </div>
@@ -380,7 +499,7 @@ export const CatalogShow = () => {
                       variant={reference.paket?.status === "active" ? "default" : "secondary"}
                       className="rounded-full px-1.5 py-0 text-[9px]"
                     >
-                      {reference.paket?.status ?? "unknown"}
+                      {reference.paket?.status ?? "Perlu diperiksa"}
                     </Badge>
                     <Badge variant="outline" className="rounded-full px-1.5 py-0 text-[9px]">
                       {reference.paket?.is_public ? "Publik" : "Internal"}
@@ -396,6 +515,42 @@ export const CatalogShow = () => {
       <p className="px-1 text-[10px] leading-4 text-muted-foreground">
         Pengelolaan unit fisik, lokasi, kondisi, dan kesiapan dilakukan melalui Inventaris.
       </p>
+
+      <Dialog open={Boolean(transition)} onOpenChange={(open) => !open && setTransition(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {transition?.kind === "status"
+                ? transition.value === "inactive" ? "Nonaktifkan barang?" : "Aktifkan barang?"
+                : transition?.value === "public" ? "Tampilkan di website publik?" : "Sembunyikan dari website publik?"}
+            </DialogTitle>
+            <DialogDescription>
+              {transition?.kind === "status"
+                ? transition.value === "inactive"
+                  ? "Barang tidak lagi aktif ditawarkan. Data barang, unit fisik, dan histori tetap tersimpan."
+                  : "Barang kembali aktif. Visibilitas website publik tetap mengikuti pengaturan tersendiri."
+                : transition?.value === "public"
+                  ? "Barang akan ditampilkan pada katalog website publik."
+                  : "Barang tetap tersimpan di sistem admin, tetapi tidak ditawarkan pada katalog website publik."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busyKey !== ""} onClick={() => setTransition(null)}>Batal</Button>
+            <Button
+              type="button"
+              variant={transition?.kind === "status" && transition.value === "inactive" ? "destructive" : "default"}
+              disabled={busyKey !== ""}
+              onClick={() => {
+                if (!transition) return;
+                if (transition.kind === "status") statusMutation.mutate(transition.value as "active" | "inactive");
+                else visibilityMutation.mutate(transition.value === "public");
+              }}
+            >
+              {busyKey !== "" ? "Menyimpan…" : "Konfirmasi"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

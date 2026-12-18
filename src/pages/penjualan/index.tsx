@@ -12,9 +12,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getKeuanganContext, listFinanceAccounts, type FinanceAccount } from "@/features/keuangan";
-import { adjustSaleStock, createQuickSaleProduct, createSale, getSaleReceiptData, getSalesOverview, listSaleCatalogItems, listSales } from "@/features/penjualan";
-import { listCatalogCategories } from "@/features/katalog/service";
-import type { SaleCatalogItem, SaleCartLine, SalePaymentMethod, SaleReceiptData } from "@/features/penjualan";
+import { adjustSaleStock, createSale, getSaleReceiptData, getSalesOverview, listSaleCatalogItems, listSaleSetupCandidates, listSales } from "@/features/penjualan";
+import { listCatalogCategories, setCatalogProductSalesConfig, setCatalogVariantSalesConfig } from "@/features/katalog/service";
+import { onboardQuickSaleItem } from "@/features/katalog/quick-item";
+import type { SaleCatalogItem, SaleCartLine, SalePaymentMethod, SaleReceiptData, SaleSetupCandidate } from "@/features/penjualan";
 import { buildSaleReceiptThermalHtml } from "@/features/penjualan/receipt";
 import { printHtmlDocument } from "@/features/qr-operasional/print";
 import { createClientId } from "@/lib/client-id";
@@ -48,8 +49,13 @@ export function PenjualanPage() {
   const [stockIdempotencyKey,setStockIdempotencyKey]=useState(()=>createClientId());
   const [receiptError,setReceiptError]=useState("");
   const [quickProductOpen,setQuickProductOpen]=useState(false);
-  const [quickProduct,setQuickProduct]=useState({kategoriId:"",nama:"",satuan:"pcs",hargaBeli:"",hargaJual:""});
+  const [quickProductMode,setQuickProductMode]=useState<"existing"|"new">("existing");
+  const [quickProduct,setQuickProduct]=useState({kategoriId:"",nama:"",inventoryMode:"quantity" as "quantity"|"untracked",jumlahAwal:"0",hargaBeli:"",hargaJual:""});
   const [quickProductKey,setQuickProductKey]=useState(()=>createClientId());
+  const [existingProductSearch,setExistingProductSearch]=useState("");
+  const [existingProductKey,setExistingProductKey]=useState("");
+  const [existingSalePrice,setExistingSalePrice]=useState("");
+  const [existingSaleConfigKey,setExistingSaleConfigKey]=useState(()=>createClientId());
 
   const context=useQuery({queryKey:["keuangan","context"],queryFn:getKeuanganContext,staleTime:60_000});
   const products=useQuery<SaleCatalogItem[],Error>({
@@ -63,6 +69,12 @@ export function PenjualanPage() {
     queryFn:()=>listCatalogCategories(context.data!.usahaId),
     enabled:Boolean(context.data?.usahaId),
     staleTime:60_000,
+  });
+  const saleSetupCandidates=useQuery<SaleSetupCandidate[],Error>({
+    queryKey:["penjualan","setup-candidates",context.data?.usahaId],
+    queryFn:()=>listSaleSetupCandidates(context.data!.usahaId),
+    enabled:Boolean(context.data?.usahaId&&quickProductOpen),
+    staleTime:15_000,
   });
   const accounts=useQuery<FinanceAccount[]>({
     queryKey:["keuangan","accounts",context.data?.usahaId],
@@ -115,6 +127,18 @@ export function PenjualanPage() {
   });
 
   const items=useMemo(()=>products.data??[],[products.data]);
+  const filteredSetupCandidates=useMemo(()=>{
+    const term=existingProductSearch.trim().toLocaleLowerCase("id-ID");
+    return (saleSetupCandidates.data??[]).filter(candidate=>!term||candidate.nama.toLocaleLowerCase("id-ID").includes(term)||candidate.kategori_nama.toLocaleLowerCase("id-ID").includes(term));
+  },[saleSetupCandidates.data,existingProductSearch]);
+  const selectedSetupCandidate=useMemo(()=>
+    (saleSetupCandidates.data??[]).find(candidate=>candidate.key===existingProductKey)??null,
+  [saleSetupCandidates.data,existingProductKey]);
+  const existingPriceValue=existingSalePrice.trim()===""?NaN:Number(existingSalePrice);
+  const existingNeedsSave=Boolean(selectedSetupCandidate&&(
+    !selectedSetupCandidate.is_sellable||selectedSetupCandidate.harga_jual==null||
+    !Number.isFinite(existingPriceValue)||existingPriceValue!==selectedSetupCandidate.harga_jual
+  ));
   const categories=useMemo(()=>Array.from(new Map(items.map(item=>[item.kategori_barang_id,{id:item.kategori_barang_id,nama:item.kategori_nama}])).values()).sort((a,b)=>a.nama.localeCompare(b.nama,"id")),[items]);
   const filteredItems=useMemo(()=>{
     const term=search.trim().toLowerCase();
@@ -195,28 +219,84 @@ export function PenjualanPage() {
   const createQuickProduct=useMutation({
     mutationFn:async()=>{
       if(!context.data) throw new Error("Usaha aktif belum tersedia.");
-      const hargaBeli=Number(quickProduct.hargaBeli);
       const hargaJual=Number(quickProduct.hargaJual);
+      const jumlahAwal=quickProduct.inventoryMode==="quantity"?Number(quickProduct.jumlahAwal):0;
+      const hargaBeli=quickProduct.inventoryMode==="quantity"&&jumlahAwal===0
+        ? null
+        : quickProduct.hargaBeli.trim()===""?null:Number(quickProduct.hargaBeli);
       if(!quickProduct.kategoriId) throw new Error("Pilih kategori barang.");
       if(quickProduct.nama.trim().length<2) throw new Error("Nama barang minimal 2 karakter.");
-      if(!Number.isFinite(hargaBeli)||hargaBeli<0) throw new Error("Harga beli wajib diisi nol atau lebih.");
+      if(!Number.isInteger(jumlahAwal)||jumlahAwal<0) throw new Error("Stok awal harus berupa bilangan bulat nol atau lebih.");
+      if(hargaBeli!==null&&(!Number.isFinite(hargaBeli)||hargaBeli<0)) throw new Error("HPP harus berupa angka nol atau lebih.");
+      if(quickProduct.inventoryMode==="untracked"&&hargaBeli===null) throw new Error("HPP wajib diisi untuk barang tanpa stok.");
+      if(quickProduct.inventoryMode==="quantity"&&jumlahAwal>0&&hargaBeli===null) throw new Error("HPP wajib diisi bila stok awal lebih dari nol.");
       if(!Number.isFinite(hargaJual)||hargaJual<=0) throw new Error("Harga jual harus lebih besar dari nol.");
-      return createQuickSaleProduct(context.data.usahaId,{
-        kategoriBarangId:quickProduct.kategoriId,nama:quickProduct.nama,
-        satuanJual:quickProduct.satuan,hargaBeli,hargaJual,
+      return onboardQuickSaleItem(context.data.usahaId,{
+        kategoriBarangId:quickProduct.kategoriId,
+        namaBarang:quickProduct.nama,
+        inventoryMode:quickProduct.inventoryMode,
+        hargaJual,
+        hargaBeli,
+        jumlah:jumlahAwal,
+        varianMode:false,
       },{idempotencyKey:quickProductKey,requestId:createClientId()});
     },
     onSuccess:async(result)=>{
       setQuickProductOpen(false);
-      setQuickProduct({kategoriId:"",nama:"",satuan:"pcs",hargaBeli:"",hargaJual:""});
+      setQuickProduct({kategoriId:"",nama:"",inventoryMode:"quantity",jumlahAwal:"0",hargaBeli:"",hargaJual:""});
       setQuickProductKey(createClientId());
       const refreshed=await products.refetch();
+      await saleSetupCandidates.refetch();
       const createdItem=refreshed.data?.find(item=>item.barang_id===result.barang_id&&item.varian_barang_id===null);
-      if(createdItem) addItem(createdItem);
+      if(createdItem&&(createdItem.available_stock===null||createdItem.available_stock>0)) {
+        addItem(createdItem);
+        toast.success("Barang dibuat dan ditambahkan ke keranjang.");
+      } else {
+        toast.success("Barang berhasil didaftarkan. Stok dapat dicatat saat barang tersedia melalui menu Pembelian.");
+      }
       await queryClient.invalidateQueries({queryKey:["katalog"]});
-      toast.success(createdItem?"Barang dibuat dan ditambahkan ke keranjang.":"Barang berhasil dibuat. Silakan pilih dari katalog.");
     },
     onError:error=>toast.error(messageOf(error,"Barang gagal dibuat.")),
+  });
+
+  const configureExistingSaleItem=useMutation({
+    mutationFn:async()=>{
+      if(!context.data||!selectedSetupCandidate) throw new Error("Pilih barang terdaftar terlebih dahulu.");
+      const price=Number(existingSalePrice);
+      if(!Number.isFinite(price)||price<=0) throw new Error("Harga jual harus lebih besar dari nol.");
+      const candidate=selectedSetupCandidate;
+      if(!candidate.is_sellable||candidate.harga_jual!==price) {
+        const options={idempotencyKey:existingSaleConfigKey,requestId:createClientId()};
+        if(candidate.varian_barang_id) {
+          await setCatalogVariantSalesConfig(context.data.usahaId,candidate.varian_barang_id,{
+            isRentable:candidate.is_rentable,isSellable:true,hargaJual:price,
+            inventoryMode:candidate.inventory_mode,expectedUpdatedAt:candidate.updated_at,
+          },options);
+        } else {
+          await setCatalogProductSalesConfig(context.data.usahaId,candidate.barang_id,{
+            isRentable:candidate.is_rentable,isSellable:true,hargaJual:price,
+            inventoryMode:candidate.inventory_mode,expectedUpdatedAt:candidate.updated_at,
+          },options);
+        }
+      }
+      return candidate;
+    },
+    onSuccess:async(candidate)=>{
+      setQuickProductOpen(false);
+      setExistingSaleConfigKey(createClientId());
+      const refreshed=await products.refetch();
+      await saleSetupCandidates.refetch();
+      const saleItem=refreshed.data?.find(item=>item.key===candidate.key);
+      if(saleItem&&(saleItem.available_stock===null||saleItem.available_stock>0)) {
+        addItem(saleItem);
+        toast.success("Barang siap dijual dan ditambahkan ke keranjang.");
+      } else if(saleItem) {
+        toast.success("Konfigurasi penjualan tersimpan. Stok masih 0; catat penerimaan baru melalui menu Pembelian.");
+      } else {
+        toast.success("Konfigurasi penjualan barang berhasil disimpan.");
+      }
+    },
+    onError:error=>toast.error(messageOf(error,"Konfigurasi penjualan gagal disimpan.")),
   });
 
   const adjustStock=useMutation({
@@ -299,7 +379,10 @@ export function PenjualanPage() {
       <section className="min-w-0 space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="flex min-w-0 flex-1 items-center gap-2 rounded-2xl border bg-card px-3"><Search className="size-4 shrink-0 text-muted-foreground"/><Input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari produk atau kategori…" className="h-11 border-0 shadow-none focus-visible:ring-0"/></div>
-          <Button className="h-11 shrink-0 rounded-xl" onClick={()=>setQuickProductOpen(true)}><PackagePlus className="size-4"/>Tambah Barang</Button>
+          <Button className="h-11 shrink-0 rounded-xl" onClick={()=>{
+            setQuickProductMode("existing");setExistingProductSearch("");setExistingProductKey("");
+            setExistingSalePrice("");setExistingSaleConfigKey(createClientId());setQuickProductOpen(true);
+          }}><PackagePlus className="size-4"/>Tambah Barang</Button>
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           <Button size="sm" variant={categoryId==="all"?"default":"outline"} className="h-8 shrink-0 rounded-full" onClick={()=>setCategoryId("all")}>Semua</Button>
@@ -401,44 +484,120 @@ export function PenjualanPage() {
         </div>
       </section>
 
-      <Dialog open={quickProductOpen} onOpenChange={open=>{if(!createQuickProduct.isPending)setQuickProductOpen(open);}}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Tambah barang cepat</DialogTitle>
-            <DialogDescription>Daftarkan barang jual tanpa pencatatan stok. Harga pokok disimpan untuk menghitung margin setiap transaksi.</DialogDescription>
+      <Dialog open={quickProductOpen} onOpenChange={open=>{
+        if(!createQuickProduct.isPending&&!configureExistingSaleItem.isPending) setQuickProductOpen(open);
+      }}>
+        <DialogContent className="max-h-[92dvh] w-[calc(100%-1rem)] max-w-xl overflow-y-auto rounded-2xl p-0 sm:w-full">
+          <DialogHeader className="border-b px-4 py-3 pr-12 text-left sm:px-5">
+            <DialogTitle className="flex items-center gap-2 text-base"><PackagePlus className="size-4 text-primary"/>Tambah barang ke Penjualan</DialogTitle>
+            <DialogDescription className="text-xs">Pilih barang yang sudah terdaftar atau daftarkan barang jual baru.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1.5 text-xs font-semibold sm:col-span-2">Kategori
-              <Select value={quickProduct.kategoriId} onValueChange={value=>setQuickProduct(v=>({...v,kategoriId:value}))}>
-                <SelectTrigger className="h-10 rounded-xl"><SelectValue placeholder="Pilih kategori"/></SelectTrigger>
-                <SelectContent>{(categoriesQuery.data??[]).filter(category=>category.status==="active").map(category=><SelectItem key={category.kategori_barang_id} value={category.kategori_barang_id}>{category.nama}</SelectItem>)}</SelectContent>
-              </Select>
-            </label>
-            <label className="grid gap-1.5 text-xs font-semibold sm:col-span-2">Nama barang
-              <Input autoFocus className="h-10 rounded-xl" value={quickProduct.nama} onChange={e=>setQuickProduct(v=>({...v,nama:e.target.value}))} placeholder="Contoh: Gas refill, baterai, jas hujan"/>
-            </label>
-            <label className="grid gap-1.5 text-xs font-semibold">Satuan jual
-              <Input className="h-10 rounded-xl" value={quickProduct.satuan} onChange={e=>setQuickProduct(v=>({...v,satuan:e.target.value}))} placeholder="pcs, tabung, isi ulang" maxLength={20}/>
-            </label>
-            <div className="hidden sm:block"/>
-            <label className="grid gap-1.5 text-xs font-semibold">Harga beli / HPP (IDR)
-              <Input className="h-10 rounded-xl" type="number" min="0" step="1" inputMode="decimal" value={quickProduct.hargaBeli} onChange={e=>setQuickProduct(v=>({...v,hargaBeli:e.target.value}))} placeholder="Modal per unit"/>
-            </label>
-            <label className="grid gap-1.5 text-xs font-semibold">Harga jual (IDR)
-              <Input className="h-10 rounded-xl" type="number" min="1" step="1" inputMode="decimal" value={quickProduct.hargaJual} onChange={e=>setQuickProduct(v=>({...v,hargaJual:e.target.value}))} placeholder="Harga ke pelanggan"/>
-            </label>
-            {quickProduct.hargaBeli!==""&&quickProduct.hargaJual!==""&&Number.isFinite(Number(quickProduct.hargaBeli))&&Number.isFinite(Number(quickProduct.hargaJual))?(
-              <div className="sm:col-span-2 rounded-xl border bg-muted/30 p-3">
-                <div className="flex items-center justify-between gap-3 text-xs"><span className="text-muted-foreground">Estimasi margin kotor per {quickProduct.satuan||"unit"}</span><strong className={Number(quickProduct.hargaJual)-Number(quickProduct.hargaBeli)>=0?"text-emerald-600":"text-destructive"}>{money(Number(quickProduct.hargaJual)-Number(quickProduct.hargaBeli))}</strong></div>
-                <p className="mt-1 text-[10px] text-muted-foreground">Dihitung dari harga jual dikurangi HPP. Uang penjualan penuh masuk ke akun kas/bank yang dipilih saat checkout.</p>
+          <div className="space-y-3 px-4 py-3 sm:px-5">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/50 p-1">
+              <Button type="button" variant={quickProductMode==="existing"?"default":"ghost"} className="h-9 rounded-lg text-xs" onClick={()=>setQuickProductMode("existing")}>Barang terdaftar</Button>
+              <Button type="button" variant={quickProductMode==="new"?"default":"ghost"} className="h-9 rounded-lg text-xs" onClick={()=>setQuickProductMode("new")}>Barang baru</Button>
+            </div>
+
+            {quickProductMode==="existing"?(
+              <div className="space-y-3">
+                <label className="grid gap-1.5 text-xs font-semibold">Cari barang<Input value={existingProductSearch} onChange={event=>setExistingProductSearch(event.target.value)} className="h-10 rounded-xl" placeholder="Ketik nama barang atau kategori…"/></label>
+                <label className="grid gap-1.5 text-xs font-semibold">Pilih barang terdaftar
+                  <Select value={existingProductKey} onValueChange={value=>{
+                    const candidate=(saleSetupCandidates.data??[]).find(item=>item.key===value);
+                    setExistingProductKey(value);
+                    setExistingSalePrice(candidate?.harga_jual==null?"":String(candidate.harga_jual));
+                  }}>
+                    <SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder={saleSetupCandidates.isPending?"Memuat barang…":"Pilih barang"}/></SelectTrigger>
+                    <SelectContent>
+                      {filteredSetupCandidates.map(candidate=><SelectItem key={candidate.key} value={candidate.key}>
+                        {candidate.nama} · {candidate.is_sellable?"Sudah dijual":"Belum dijual"}
+                      </SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </label>
+                {saleSetupCandidates.isError?<Alert variant="destructive"><AlertDescription>{messageOf(saleSetupCandidates.error,"Daftar barang gagal dimuat.")}</AlertDescription></Alert>:null}
+                {!saleSetupCandidates.isPending&&!saleSetupCandidates.isError&&filteredSetupCandidates.length===0?<p className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">Barang tidak ditemukan. Gunakan tab Barang baru bila memang belum terdaftar.</p>:null}
+                {selectedSetupCandidate?(
+                  <div className="space-y-3 rounded-xl border p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0"><p className="truncate text-sm font-bold">{selectedSetupCandidate.nama}</p><p className="mt-0.5 text-[10px] text-muted-foreground">{selectedSetupCandidate.kategori_nama}</p></div>
+                      <Badge variant={selectedSetupCandidate.is_sellable?"default":"secondary"} className="shrink-0 rounded-full">{selectedSetupCandidate.is_sellable?"Aktif dijual":"Belum aktif dijual"}</Badge>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="rounded-lg bg-muted/45 p-2"><p className="text-[9px] text-muted-foreground">Mode stok</p><p className="mt-1 text-[10px] font-semibold">{selectedSetupCandidate.inventory_mode==="quantity"?"Kuantitas":selectedSetupCandidate.inventory_mode==="serialized"?"Unit fisik":"Tanpa stok"}</p></div>
+                      <div className="rounded-lg bg-muted/45 p-2"><p className="text-[9px] text-muted-foreground">Stok tersedia</p><p className="mt-1 text-[10px] font-semibold tabular-nums">{selectedSetupCandidate.available_stock===null?"Tidak dilacak":selectedSetupCandidate.available_stock+" "+(selectedSetupCandidate.inventory_mode==="serialized"?"unit":"pcs")}</p></div>
+                      <div className="rounded-lg bg-muted/45 p-2"><p className="text-[9px] text-muted-foreground">HPP per unit</p><p className="mt-1 truncate text-[10px] font-semibold tabular-nums">{selectedSetupCandidate.hpp_value==null?(selectedSetupCandidate.hpp_source==="per_unit"?"Per unit fisik":"Belum ada"):money(selectedSetupCandidate.hpp_value)}</p></div>
+                    </div>
+                    <p className="text-[10px] leading-4 text-muted-foreground">
+                      {selectedSetupCandidate.hpp_source==="average_stock"?"HPP mengikuti rata-rata tertimbang dari penerimaan pembelian.":selectedSetupCandidate.hpp_source==="master"?"HPP memakai nilai acuan barang sampai penerimaan stok memperbaruinya.":selectedSetupCandidate.hpp_source==="per_unit"?"HPP penjualan mengikuti harga perolehan masing-masing unit fisik.":"HPP belum tercatat; lengkapi melalui pencatatan pengadaan atau konfigurasi biaya yang sesuai."}
+                    </p>
+                    <label className="grid gap-1.5 text-xs font-semibold">Harga jual (IDR)
+                      <Input type="number" min="1" step="1" inputMode="numeric" value={existingSalePrice} onChange={event=>setExistingSalePrice(event.target.value)} className="h-10 rounded-xl" placeholder="Masukkan harga jual"/>
+                    </label>
+                    {selectedSetupCandidate.inventory_mode==="quantity"?<Alert><AlertDescription>Stok dan HPP barang ini sudah dikelola oleh penerimaan Pembelian. Jangan menambahkan jumlah yang sama lagi melalui POS.</AlertDescription></Alert>:null}
+                    {selectedSetupCandidate.is_rentable?<Alert><AlertDescription>Barang ini juga digunakan untuk rental. Mode unit fisik dan status rental tetap dipertahankan.</AlertDescription></Alert>:null}
+                  </div>
+                ):null}
+                <DialogFooter className="gap-2 sm:gap-2">
+                  <Button type="button" variant="outline" className="rounded-xl" disabled={configureExistingSaleItem.isPending} onClick={()=>setQuickProductOpen(false)}>Batal</Button>
+                  <Button type="button" className="rounded-xl" disabled={!selectedSetupCandidate||!Number.isFinite(existingPriceValue)||existingPriceValue<=0||configureExistingSaleItem.isPending||(!existingNeedsSave&&selectedSetupCandidate.available_stock!==null&&selectedSetupCandidate.available_stock<=0)} onClick={()=>{
+                    if(!existingNeedsSave&&selectedSetupCandidate){
+                      const item=items.find(value=>value.key===selectedSetupCandidate.key);
+                      if(item){setQuickProductOpen(false);addItem(item);}else configureExistingSaleItem.mutate();
+                    } else configureExistingSaleItem.mutate();
+                  }}>
+                    {configureExistingSaleItem.isPending?<RefreshCw className="size-4 animate-spin"/>:existingNeedsSave?<CheckCircle2 className="size-4"/>:<Plus className="size-4"/>}
+                    {configureExistingSaleItem.isPending?"Menyimpan…":existingNeedsSave?"Simpan konfigurasi": "Tambah ke keranjang"}
+                  </Button>
+                </DialogFooter>
               </div>
-            ):null}
-            <div className="sm:col-span-2 flex items-start gap-2 rounded-xl border border-dashed p-3 text-[11px] leading-5 text-muted-foreground"><Package className="mt-0.5 size-4 shrink-0"/><span>Mode inventaris: <strong className="text-foreground">Tanpa pelacakan stok</strong>. Barang langsung dapat dijual; tidak mengurangi stok dan tidak mengganggu unit rental.</span></div>
+            ):(
+              <div className="space-y-3">
+                <label className="grid gap-1.5 text-xs font-semibold">Kategori
+                  <Select value={quickProduct.kategoriId} onValueChange={value=>setQuickProduct(current=>({...current,kategoriId:value}))}>
+                    <SelectTrigger className="h-10 rounded-xl"><SelectValue placeholder="Pilih kategori"/></SelectTrigger>
+                    <SelectContent>{(categoriesQuery.data??[]).filter(category=>category.status==="active").map(category=><SelectItem key={category.kategori_barang_id} value={category.kategori_barang_id}>{category.nama}</SelectItem>)}</SelectContent>
+                  </Select>
+                </label>
+                <label className="grid gap-1.5 text-xs font-semibold">Nama barang baru
+                  <Input autoFocus className="h-10 rounded-xl" value={quickProduct.nama} onChange={event=>setQuickProduct(current=>({...current,nama:event.target.value}))} placeholder="Contoh: Gas refill, baterai, jas hujan"/>
+                </label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1.5 text-xs font-semibold">Mode stok
+                    <Select value={quickProduct.inventoryMode} onValueChange={value=>setQuickProduct(current=>({...current,inventoryMode:value as "quantity"|"untracked",hargaBeli:""}))}>
+                      <SelectTrigger className="h-10 rounded-xl"><SelectValue/></SelectTrigger>
+                      <SelectContent><SelectItem value="quantity">Stok kuantitas</SelectItem><SelectItem value="untracked">Tanpa pelacakan stok</SelectItem></SelectContent>
+                    </Select>
+                  </label>
+                  {quickProduct.inventoryMode==="quantity"?<label className="grid gap-1.5 text-xs font-semibold">Stok awal (pcs)
+                    <Input type="number" min="0" step="1" inputMode="numeric" value={quickProduct.jumlahAwal} onChange={event=>setQuickProduct(current=>({...current,jumlahAwal:event.target.value}))} className="h-10 rounded-xl"/>
+                  </label>:<div className="flex items-end text-[10px] text-muted-foreground">Jumlah stok tidak dicatat untuk mode ini.</div>}
+                  {quickProduct.inventoryMode==="untracked"||Number(quickProduct.jumlahAwal)>0?(
+                    <label className="grid gap-1.5 text-xs font-semibold">HPP / modal per unit (IDR)
+                      <Input type="number" min="0" step="1" inputMode="numeric" value={quickProduct.hargaBeli} onChange={event=>setQuickProduct(current=>({...current,hargaBeli:event.target.value}))} className="h-10 rounded-xl" placeholder="Wajib diisi"/>
+                    </label>
+                  ):(
+                    <div className="flex items-center rounded-xl border border-dashed px-3 py-2 text-[10px] leading-4 text-muted-foreground">
+                      HPP akan terbentuk otomatis dari penerimaan pembelian pertama.
+                    </div>
+                  )}
+                  <label className="grid gap-1.5 text-xs font-semibold">Harga jual (IDR)
+                    <Input type="number" min="1" step="1" inputMode="numeric" value={quickProduct.hargaJual} onChange={event=>setQuickProduct(current=>({...current,hargaJual:event.target.value}))} className="h-10 rounded-xl" placeholder="Harga ke pelanggan"/>
+                  </label>
+                </div>
+                {quickProduct.hargaBeli!==""&&quickProduct.hargaJual!==""&&Number.isFinite(Number(quickProduct.hargaBeli))&&Number.isFinite(Number(quickProduct.hargaJual))?(
+                  <div className="rounded-xl border bg-muted/30 p-3"><div className="flex items-center justify-between gap-3 text-xs"><span className="text-muted-foreground">Estimasi margin kotor per pcs</span><strong className={Number(quickProduct.hargaJual)-Number(quickProduct.hargaBeli)>=0?"text-emerald-600":"text-destructive"}>{money(Number(quickProduct.hargaJual)-Number(quickProduct.hargaBeli))}</strong></div></div>
+                ):null}
+                <Alert><AlertDescription>Stok awal hanya untuk barang yang sudah ada sebelum dicatat di sistem. Barang yang baru dibeli masukkan melalui menu Pembelian agar pengeluaran, penerimaan stok, dan HPP tercatat satu kali.</AlertDescription></Alert>
+                <DialogFooter className="gap-2 sm:gap-2">
+                  <Button type="button" variant="outline" className="rounded-xl" disabled={createQuickProduct.isPending} onClick={()=>setQuickProductOpen(false)}>Batal</Button>
+                  <Button type="button" className="rounded-xl" disabled={createQuickProduct.isPending||!quickProduct.kategoriId||quickProduct.nama.trim().length<2||quickProduct.hargaJual.trim()===""||(quickProduct.inventoryMode==="untracked"&&quickProduct.hargaBeli.trim()==="")||(quickProduct.inventoryMode==="quantity"&&Number(quickProduct.jumlahAwal)>0&&quickProduct.hargaBeli.trim()==="")} onClick={()=>createQuickProduct.mutate()}>
+                    {createQuickProduct.isPending?<RefreshCw className="size-4 animate-spin"/>:<Plus className="size-4"/>}Buat & Tambah ke Keranjang
+                  </Button>
+                </DialogFooter>
+              </div>
+            )}
           </div>
-          <DialogFooter className="gap-2 sm:gap-2">
-            <Button variant="outline" className="rounded-xl" disabled={createQuickProduct.isPending} onClick={()=>setQuickProductOpen(false)}>Batal</Button>
-            <Button className="rounded-xl" disabled={createQuickProduct.isPending||!quickProduct.kategoriId||!quickProduct.nama.trim()||quickProduct.hargaBeli===""||quickProduct.hargaJual===""} onClick={()=>createQuickProduct.mutate()}>{createQuickProduct.isPending?<RefreshCw className="size-4 animate-spin"/>:<Plus className="size-4"/>}Simpan & Tambah ke Keranjang</Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
 

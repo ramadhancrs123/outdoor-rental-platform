@@ -25,6 +25,7 @@ import {
   getInventoryOperationalContext,
   getInventoryStateCapabilities,
   getInventoryUnit,
+  inventoryStatusLabel,
   listInventoryLocations,
   listInventoryProductOverview,
   listInventoryUnitMedia,
@@ -309,7 +310,7 @@ export function InventoryShow() {
       setConditionDraft(result.kondisi_ringkas ?? "");
       setConditionReason("");
       setConditionNote("");
-      setActionFeedback(result.state === "unchanged" ? "Kondisi sudah sama; tidak ada perubahan yang disimpan." : "Koreksi kondisi berhasil dicatat pada audit dan riwayat unit.");
+      setActionFeedback(result.state === "unchanged" ? "Kondisi sudah sama; tidak ada perubahan yang disimpan." : "Koreksi kondisi berhasil dicatat pada riwayat unit.");
       await queryClient.invalidateQueries({ queryKey: ["inventaris", "unit", context.data?.usahaId, id] });
       await queryClient.invalidateQueries({ queryKey: ["inventaris", "units"] });
     },
@@ -472,7 +473,7 @@ export function InventoryShow() {
                 </Badge>
                 {unit.serial_number ? (
                   <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[11px]">
-                    Serial {unit.serial_number}
+                    Nomor seri {unit.serial_number}
                   </Badge>
                 ) : null}
               </div>
@@ -485,7 +486,7 @@ export function InventoryShow() {
                 <PackageCheck className="size-3.5" />
                 Status
               </div>
-              <p className="mt-1 truncate text-sm font-semibold">{unit.status}</p>
+              <p className="mt-1 truncate text-sm font-semibold">{inventoryStatusLabel(unit.status)}</p>
             </div>
             <div className="rounded-2xl bg-sky-50/55 px-3 py-2.5 dark:bg-sky-950/15">
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -591,7 +592,7 @@ export function InventoryShow() {
                 ["Nama Barang", unit.barang?.nama ?? "Barang tidak ditemukan"],
                 ["Kode Unit", unit.kode_unit],
                 ["Varian", unit.varian?.nama ?? "Tanpa varian"],
-                ["Serial", unit.serial_number ?? "Belum dicatat"],
+                ["Nomor seri", unit.serial_number ?? "Belum dicatat"],
                 ["Tanggal Diperoleh", formatInventoryDate(unit.tanggal_diperoleh)],
                 ["Lokasi", unit.lokasi?.nama ?? "Belum ditentukan"],
                 ["Kondisi", unit.kondisi_ringkas ?? "Belum dicatat"],
@@ -615,7 +616,7 @@ export function InventoryShow() {
                   Foto Unit
                 </CardTitle>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Foto fisik unit membantu identifikasi cepat saat gudang, pickup, atau scan QR.
+                  Foto fisik membantu mengenali unit saat penyimpanan dan pengambilan.
                 </p>
               </div>
               <Button
@@ -723,7 +724,7 @@ export function InventoryShow() {
                     </button>
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">
-                    Foto unit adalah metadata visual. Bukti foto kondisi tetap dikelola melalui Pemeriksaan dan tidak digantikan oleh galeri ini.
+                    Foto ini membantu mengenali unit. Foto sebagai bukti kondisi tetap ditambahkan melalui Pemeriksaan.
                   </p>
                 </div>
               ) : (
@@ -747,11 +748,11 @@ export function InventoryShow() {
             </CardContent>
           </Card>
 
-          <section className="space-y-3" aria-label="Konteks operasional">
+          <section className="space-y-3" aria-label="Informasi operasional">
             <div className="flex items-end justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold">Konteks Operasional</h2>
-                <p className="text-sm text-muted-foreground">Fakta lintas modul yang relevan untuk unit ini.</p>
+                <h2 className="text-base font-semibold">Informasi Operasional</h2>
+                <p className="text-sm text-muted-foreground">Informasi terkait penyewaan, pemeriksaan, dan perawatan unit ini.</p>
               </div>
             </div>
 
@@ -792,7 +793,7 @@ export function InventoryShow() {
                           : "Tidak ada"}
                     </p>
                     <p className="truncate text-[11px] text-muted-foreground">
-                      {latestMaintenance?.status === "completed" ? "Perawatan selesai" : "Data utama dikelola Perawatan."}
+                      {latestMaintenance?.status === "completed" ? "Perawatan selesai" : "Rincian pekerjaan tersedia di menu Perawatan."}
                     </p>
                   </CardContent>
                 </Card>
@@ -803,9 +804,9 @@ export function InventoryShow() {
           {operational.error ? (
             <Alert>
               <CircleAlert className="size-4" />
-              <AlertTitle>Konteks lintas modul belum tersedia</AlertTitle>
+              <AlertTitle>Informasi kegiatan unit belum tersedia</AlertTitle>
               <AlertDescription>
-                Status utama unit tetap berasal dari Inventaris. Data modul lain dapat dimuat ulang tanpa mengubah status unit.
+                Status unit tetap dikelola melalui Inventaris. Informasi penyewaan, pemeriksaan, dan perawatan dapat dimuat ulang tanpa mengubah status unit.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -859,7 +860,7 @@ export function InventoryShow() {
 
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="rounded-2xl border border-sky-200/70 bg-sky-50/45 px-3.5 py-3 text-xs leading-5 text-sky-900 dark:border-sky-900/40 dark:bg-sky-950/10 dark:text-sky-200 sm:col-span-2">
-                  <span className="font-semibold">Koreksi Kondisi</span> memperbaiki ringkasan kondisi fisik yang menjadi konteks readiness. Perubahan dicatat ke audit/riwayat dan tidak otomatis mengubah status Siap Disewakan.
+                  <span className="font-semibold">Koreksi Kondisi</span> memperbaiki catatan kondisi fisik unit. Perubahan dicatat pada riwayat dan tidak otomatis mengubah status Siap Disewakan.
                 </div>
                 <Button
                   type="button"
@@ -919,7 +920,7 @@ export function InventoryShow() {
             <CardContent className="flex items-start gap-3 p-3.5">
               <CircleAlert className="mt-0.5 size-5 shrink-0 text-primary" />
               <p className="text-xs leading-5 text-muted-foreground">
-                Inventaris tetap menjadi pemilik status fisik dan readiness unit. Pemeriksaan, Perawatan, Penyewaan, dan Pengembalian menyediakan fakta lintas modul tanpa mengambil alih status Inventaris.
+                Status fisik dan kesiapan unit dikelola melalui Inventaris. Informasi dari Pemeriksaan, Perawatan, Penyewaan, dan Pengembalian membantu admin memahami aktivitas unit.
               </p>
             </CardContent>
           </Card>
@@ -931,7 +932,7 @@ export function InventoryShow() {
           <div className="flex items-end justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold">Riwayat Unit</h2>
-              <p className="text-sm text-muted-foreground">Riwayat peristiwa unit, bukan Audit Log platform.</p>
+              <p className="text-sm text-muted-foreground">Catatan perubahan dan aktivitas pada unit ini.</p>
             </div>
             {history.length > 4 ? (
               <Button type="button" variant="ghost" className="h-9 rounded-full px-3 text-xs text-primary" onClick={() => setHistoryExpanded((value) => !value)}>
@@ -998,7 +999,7 @@ export function InventoryShow() {
           <DialogHeader>
             <DialogTitle>Pindahkan Lokasi</DialogTitle>
             <DialogDescription>
-              Pindah lokasi hanya mengubah lokasi fisik unit. Status unit tetap mengikuti domain Inventaris.
+              Memindahkan unit hanya mengubah lokasi penyimpanan. Status unit tidak berubah.
             </DialogDescription>
           </DialogHeader>
 
@@ -1085,7 +1086,7 @@ export function InventoryShow() {
                   </div>
                 </div>
                 <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                  Status unit tidak berubah. Yang dicatat hanya perpindahan lokasi fisik dan riwayatnya.
+                  Status unit tetap sama. Riwayat hanya mencatat perpindahan lokasinya.
                 </p>
               </div>
 
@@ -1115,7 +1116,7 @@ export function InventoryShow() {
         open={qrOpen}
         onOpenChange={setQrOpen}
         title="QR Unit"
-        description="QR ini tetap melekat pada identity unit dan membuka detail Inventaris."
+        description="Pindai kode ini untuk membuka detail unit di Inventaris."
         code={unit.kode_unit}
         kind="unit"
         url={unitQr.data ? buildUnitQrUrl(window.location.origin, unitQr.data.token_qr) : ""}
@@ -1142,7 +1143,7 @@ export function InventoryShow() {
           <DialogHeader>
             <DialogTitle>Ubah Status Unit</DialogTitle>
             <DialogDescription>
-              Gunakan status ini untuk mengeluarkan unit dari penyewaan normal tanpa menghapus riwayat fisiknya.
+              Pilih status ini bila unit tidak lagi dapat disewakan seperti biasa. Riwayat unit tetap tersimpan.
             </DialogDescription>
           </DialogHeader>
 
@@ -1196,7 +1197,7 @@ export function InventoryShow() {
             </label>
 
             <p className="text-xs leading-5 text-muted-foreground">
-              Perubahan dicatat pada riwayat unit dan audit. Unit tidak dihapus.
+              Perubahan tercatat pada riwayat unit. Data unit tidak dihapus.
             </p>
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -1230,7 +1231,7 @@ export function InventoryShow() {
           <DialogHeader>
             <DialogTitle>Koreksi Kondisi</DialogTitle>
             <DialogDescription>
-              Gunakan hanya saat ringkasan kondisi Inventaris tidak sinkron. Ini adalah recovery operasional, bukan pengganti Pemeriksaan dan tidak mengubah status unit menjadi siap.
+              Gunakan bila catatan kondisi unit tidak sesuai dengan keadaan fisiknya. Koreksi ini bukan pengganti Pemeriksaan dan tidak otomatis membuat unit siap disewakan.
             </DialogDescription>
           </DialogHeader>
 
@@ -1256,7 +1257,7 @@ export function InventoryShow() {
                 className="h-11 rounded-xl border bg-background px-3 font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 value={conditionReason}
                 onChange={(event) => setConditionReason(event.target.value)}
-                placeholder="Mengapa summary perlu diperbaiki?"
+                placeholder="Mengapa kondisi unit perlu dikoreksi?"
               />
             </label>
 
@@ -1266,12 +1267,12 @@ export function InventoryShow() {
                 className="min-h-24 rounded-xl border bg-background p-3 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 value={conditionNote}
                 onChange={(event) => setConditionNote(event.target.value)}
-                placeholder="Catatan audit tambahan (opsional)"
+                placeholder="Catatan tambahan (opsional)"
               />
             </label>
 
             <p className="text-xs leading-5 text-muted-foreground">
-              Perubahan akan dicatat ke audit log dan riwayat unit, memakai expected_updated_at agar koreksi stale tidak menimpa perubahan terbaru.
+              Perubahan dicatat pada riwayat unit. Pastikan informasi terbaru sudah tampil sebelum menyimpan koreksi.
             </p>
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

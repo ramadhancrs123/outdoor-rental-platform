@@ -245,7 +245,7 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
     if (!product) return;
     const draft = productHppDraft ?? (product.harga_beli == null ? "" : String(product.harga_beli));
     if (!amountValue(draft, true)) {
-      toast.error("HPP harus berupa angka nol atau lebih.");
+      toast.error("Harga pokok harus berupa angka nol atau lebih.");
       return;
     }
     const amount = Number(draft);
@@ -254,7 +254,7 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
       "product-hpp",
       "set_barang_hpp",
       (idempotencyKey) => setCatalogProductPurchaseCost(usahaId, product.barang_id, amount, product.updated_at, { idempotencyKey }),
-      "HPP produk berhasil dikoreksi. Perubahan berlaku untuk transaksi penjualan berikutnya.",
+      "Harga pokok barang berhasil diperbarui. Perubahan berlaku untuk transaksi penjualan berikutnya.",
       () => setProductHppDraft(null),
     );
   };
@@ -287,7 +287,7 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
     if (!product) return;
     const draft = variantHppDrafts[variant.varian_barang_id] ?? (variant.harga_beli == null ? "" : String(variant.harga_beli));
     if (!amountValue(draft, true)) {
-      toast.error("HPP varian harus berupa angka nol atau lebih.");
+      toast.error("Harga pokok varian harus berupa angka nol atau lebih.");
       return;
     }
     const amount = Number(draft);
@@ -296,7 +296,7 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
       "variant-hpp-" + variant.varian_barang_id,
       "set_varian_hpp",
       (idempotencyKey) => setCatalogVariantPurchaseCost(usahaId, variant.varian_barang_id, amount, variant.updated_at, { idempotencyKey }),
-      "HPP varian berhasil dikoreksi.",
+      "Harga pokok varian berhasil diperbarui.",
       () => setVariantHppDrafts((current) => {
         const next = { ...current };
         delete next[variant.varian_barang_id];
@@ -388,7 +388,7 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label className="grid gap-1 text-xs font-semibold">
-              HPP varian (IDR)
+              Harga Pokok Varian (IDR)
               <Input
                 className="h-10 rounded-lg"
                 type="number"
@@ -396,11 +396,11 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
                 step="1"
                 inputMode="numeric"
                 value={hppValue}
-                placeholder={product?.harga_beli == null ? "Masukkan HPP" : "Ikuti " + formatCatalogMoney(product.harga_beli, "IDR")}
+                placeholder={product?.harga_beli == null ? "Masukkan harga pokok" : "Ikuti " + formatCatalogMoney(product.harga_beli, "IDR")}
                 onChange={(event) => setVariantHppDrafts((current) => ({ ...current, [variant.varian_barang_id]: event.target.value }))}
               />
             </label>
-            <p className="text-[10px] text-muted-foreground">{inheritedHpp ? "Belum ada HPP khusus; mengikuti HPP barang induk." : "Menggunakan HPP khusus varian."}</p>
+            <p className="text-[10px] text-muted-foreground">{inheritedHpp ? "Belum ada harga pokok khusus; mengikuti harga pokok barang utama." : "Menggunakan harga pokok khusus varian."}</p>
             <Button
               size="sm"
               variant="outline"
@@ -409,7 +409,7 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
               onClick={() => updateVariantHpp(variant)}
             >
               {busyKey === "variant-hpp-" + variant.varian_barang_id ? <Loader2 className="animate-spin" /> : <Save />}
-              Simpan HPP
+              Simpan Harga Pokok
             </Button>
           </div>
           <div className="space-y-1.5">
@@ -460,7 +460,7 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
           <DialogHeader className="pr-8">
             <DialogTitle>Koreksi Harga Inventaris</DialogTitle>
             <DialogDescription>
-              {productName}. Koreksi ini berlaku untuk transaksi berikutnya; snapshot harga dan HPP transaksi lama tetap dipertahankan.
+              {productName}. Perubahan berlaku untuk transaksi berikutnya. Harga jual dan harga pokok pada transaksi lama tidak berubah.
             </DialogDescription>
           </DialogHeader>
 
@@ -475,15 +475,15 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
-                {hasRentableChannel ? <Badge className="rounded-full"><CalendarClock className="size-3" /> Channel Sewa</Badge> : null}
-                {hasSellableChannel ? <Badge variant="secondary" className="rounded-full"><ShoppingBag className="size-3" /> Channel Jual</Badge> : null}
-                {!hasRentableChannel && !hasSellableChannel ? <Badge variant="outline" className="rounded-full">Belum ada channel aktif</Badge> : null}
+                {hasRentableChannel ? <Badge className="rounded-full"><CalendarClock className="size-3" /> Digunakan untuk Sewa</Badge> : null}
+                {hasSellableChannel ? <Badge variant="secondary" className="rounded-full"><ShoppingBag className="size-3" /> Digunakan untuk Penjualan</Badge> : null}
+                {!hasRentableChannel && !hasSellableChannel ? <Badge variant="outline" className="rounded-full">Belum diaktifkan untuk sewa atau penjualan</Badge> : null}
               </div>
 
               {hasSellableChannel ? (
                 <PriceSection
-                  title="HPP dan harga jual"
-                  description="HPP master menjadi nilai default/fallback. Stok kuantitas tetap memakai HPP rata-rata persediaan dari pembelian; unit fisik dengan harga perolehan tercatat tetap memakai HPP per unit. Transaksi lama tidak berubah."
+                  title="Harga Pokok dan Harga Jual"
+                  description="Harga pokok barang utama menjadi nilai bawaan. Untuk stok jumlah, harga pokok rata-rata mengikuti pembelian; untuk unit fisik, harga pokok mengikuti nilai perolehan setiap unit. Transaksi lama tidak berubah."
                   icon={ShoppingBag}
                 >
                   <div className="space-y-3 rounded-xl border p-3">
@@ -494,11 +494,11 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
                     <div className={"grid gap-3 " + (product.is_sellable ? "sm:grid-cols-2" : "")}>
                       <div className="space-y-1.5">
                         <label className="grid gap-1 text-xs font-semibold">
-                          HPP barang (IDR)
+                          Harga Pokok Barang (IDR)
                           <Input className="h-10 rounded-lg" type="number" min="0" step="1" inputMode="numeric" value={productHppDraft ?? (product.harga_beli == null ? "" : String(product.harga_beli))} onChange={(event) => setProductHppDraft(event.target.value)} />
                         </label>
                         <Button size="sm" variant="outline" className="h-9 w-full rounded-lg" disabled={Boolean(busyKey || uncertainCommand) || !amountValue(productHppDraft ?? (product.harga_beli == null ? "" : String(product.harga_beli)), true) || (product.harga_beli != null && Number(productHppDraft ?? product.harga_beli) === Number(product.harga_beli))} onClick={updateProductHpp}>
-                          {busyKey === "product-hpp" ? <Loader2 className="animate-spin" /> : <Save />}Simpan HPP
+                          {busyKey === "product-hpp" ? <Loader2 className="animate-spin" /> : <Save />}Simpan Harga Pokok
                         </Button>
                       </div>
                       {product.is_sellable ? (
@@ -527,7 +527,7 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
               {hasRentableChannel ? (
                 <PriceSection
                   title="Tarif sewa"
-                  description="Hanya tarif aktif yang berlaku saat ini ditampilkan. Perubahan mempertahankan durasi, masa berlaku, dan mata uang."
+                  description="Hanya tarif aktif yang ditampilkan. Perubahan tidak mengubah durasi, masa berlaku, atau mata uang."
                   icon={CalendarClock}
                 >
                   {product.is_rentable ? (
@@ -560,7 +560,7 @@ export function InventoryPriceCorrectionDialog({ usahaId, productId, productName
 
               {!hasRentableChannel && !hasSellableChannel ? (
                 <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-                  Barang ini belum diaktifkan pada channel sewa maupun jual. Aktifkan channel melalui Katalog agar harga dapat dikoreksi dari sini.
+                  Barang ini belum diaktifkan untuk sewa maupun penjualan. Atur penggunaannya melalui Katalog sebelum mengoreksi harga.
                 </div>
               ) : null}
 

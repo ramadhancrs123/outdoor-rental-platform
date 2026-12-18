@@ -364,7 +364,7 @@ async function capture(page, label, captures) {
   return captureResult;
 }
 
-async function runScenario(name, page, captures) {
+async function loadScenario(name) {
   const scenarioPath = path.join(ROOT, "scripts/browser-verify/scenarios", `${name}.mjs`);
   if (!fs.existsSync(scenarioPath)) {
     throw new Error(`Scenario tidak ditemukan: ${scenarioPath}`);
@@ -374,7 +374,10 @@ async function runScenario(name, page, captures) {
   if (typeof module.default !== "function") {
     throw new Error(`Scenario ${name} harus export default async function.`);
   }
+  return module;
+}
 
+async function runScenario(module, page, captures) {
   return module.default({
     page,
     baseURL: BASE_URL,
@@ -452,6 +455,11 @@ async function main() {
       await loadStorageState(page, auth.storageState);
     }
 
+    const scenarioModule = await loadScenario(scenario);
+    if (typeof scenarioModule.setup === "function") {
+      await scenarioModule.setup({ page, baseURL: BASE_URL });
+    }
+
     await page.goto(`${BASE_URL}${route}`, {
       waitUntil: "domcontentloaded",
       timeout: DEFAULT_NAVIGATION_TIMEOUT,
@@ -459,7 +467,7 @@ async function main() {
     await waitForAppSettled(page);
     await capture(page, "initial", captures);
 
-    result = await runScenario(scenario, page, captures);
+    result = await runScenario(scenarioModule, page, captures);
     finalState = result?.state || "VERIFIED";
     finalURL = page.url();
   } catch (error) {

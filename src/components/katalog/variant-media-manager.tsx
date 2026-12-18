@@ -56,7 +56,7 @@ export function VariantMediaManager({ usahaId, variantId, media }: Props) {
     onSuccess: async () => {
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";
-      toast.success("Foto varian berhasil disimpan. Foto ini digunakan bersama seluruh unit varian.");
+      toast.success("Foto varian berhasil disimpan dan digunakan bersama oleh semua unit varian.");
       await refresh();
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -92,7 +92,7 @@ export function VariantMediaManager({ usahaId, variantId, media }: Props) {
             <Badge variant="secondary" className="rounded-full text-[10px]">Dipakai bersama</Badge>
           </p>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Foto representatif ini otomatis tampil pada seluruh unit varian. Foto fisik tiap unit tetap dikelola terpisah.
+            Foto ini digunakan bersama oleh semua unit varian. Foto kondisi tiap unit dikelola di Inventaris.
           </p>
         </div>
         <Button type="button" size="sm" variant="outline" className="h-9 shrink-0 rounded-xl" onClick={() => inputRef.current?.click()} disabled={busy}>
@@ -148,7 +148,7 @@ export function VariantMediaManager({ usahaId, variantId, media }: Props) {
         </div>
       ) : (
         <div className="rounded-xl border border-dashed bg-background/70 px-3 py-4 text-center text-xs text-muted-foreground">
-          Belum ada foto varian. Tambahkan foto agar seluruh unit dapat menggunakan gambar yang sama.
+          Belum ada foto varian. Tambahkan satu foto untuk digunakan bersama oleh semua unit varian.
         </div>
       )}
     </section>

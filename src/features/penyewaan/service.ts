@@ -385,10 +385,47 @@ function timezoneOffsetMinutes(at: Date, timeZone: string) {
   return match[1] === "-" ? -minutes : minutes;
 }
 
-function localDateBoundaryIso(dateString: string, timeZone: string) {
+export function localDateBoundaryIso(dateString: string, timeZone: string) {
   const guess = new Date(dateString + "T00:00:00.000Z");
   const offsetMinutes = timezoneOffsetMinutes(guess, timeZone);
   return new Date(guess.getTime() - offsetMinutes * 60_000).toISOString();
+}
+
+export type RentalOverviewCounts = {
+  total: number;
+  active: number;
+  completed: number;
+  fines: number;
+};
+
+/** Read-only rental status counts and active late-fee case count for the rental list. */
+export async function getRentalOverviewCounts(usahaId: string): Promise<RentalOverviewCounts> {
+  const countByStatus = async (status?: string) => {
+    let query = supabase
+      .from("penyewaan")
+      .select("penyewaan_id", { count: "exact", head: true })
+      .eq("usaha_id", usahaId);
+    if (status) query = query.eq("status", status);
+    const { count, error } = await query;
+    if (error) throw error;
+    return count ?? 0;
+  };
+
+  const [total, active, completed, fines] = await Promise.all([
+    countByStatus(),
+    countByStatus("active"),
+    countByStatus("completed"),
+    supabase
+      .from("evaluasi_konsekuensi_penyewaan")
+      .select("evaluasi_konsekuensi_id", { count: "exact", head: true })
+      .eq("usaha_id", usahaId)
+      .eq("jenis_konsekuensi", "late_fee")
+      .in("status", ["pending_review", "approved"]),
+  ]);
+
+  if (fines.error) throw fines.error;
+
+  return { total, active, completed, fines: fines.count ?? 0 };
 }
 
 export async function listRentals(usahaId: string, filters: RentalListFilters, timeZone = "UTC") {

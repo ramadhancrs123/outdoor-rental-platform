@@ -20,6 +20,23 @@ export type SaleCatalogItem = {
   cover_url: string | null;
 };
 
+export type SaleSetupCandidate = {
+  key: string;
+  barang_id: string;
+  varian_barang_id: string | null;
+  nama: string;
+  kategori_nama: string;
+  is_sellable: boolean;
+  is_rentable: boolean;
+  harga_jual: number | null;
+  hpp_value: number | null;
+  hpp_source: "average_stock" | "master" | "per_unit" | "missing";
+  inventory_mode: SaleInventoryMode;
+  available_stock: number | null;
+  satuan_jual: string;
+  updated_at: string;
+};
+
 export type SaleCartLine = {
   barang_id: string;
   varian_barang_id: string | null;

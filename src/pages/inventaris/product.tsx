@@ -528,7 +528,7 @@ export function InventoryProductShow() {
                   <p className="text-xs text-muted-foreground">Siap secara fisik</p>
                   <p className="mt-1 text-2xl font-bold">{summary.ready_unit}</p>
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    Status unit siap, terpisah dari ketersediaan periode sewa.
+                    Kondisi fisik unit siap. Ketersediaan pada tanggal sewa tetap perlu diperiksa melalui Reservasi atau Penyewaan.
                   </p>
                 </div>
                 <div className="rounded-2xl bg-amber-50/55 p-3.5 dark:bg-amber-950/15">
@@ -556,9 +556,9 @@ export function InventoryProductShow() {
                 <div className="flex items-start gap-3">
                   <Settings2 className="mt-0.5 size-5 shrink-0 text-primary" />
                   <div>
-                    <p className="font-semibold">Operasional unit tetap di Inventaris</p>
+                    <p className="font-semibold">Pengelolaan Unit</p>
                     <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                      Perubahan status, lokasi, kondisi, kesiapan, dan foto fisik dilakukan pada level unit. Katalog tetap menjadi sumber identitas barang.
+                      Status, lokasi, kondisi, kesiapan, dan foto dicatat pada masing-masing unit. Nama dan varian barang dikelola melalui Katalog.
                     </p>
                   </div>
                 </div>
@@ -578,7 +578,7 @@ export function InventoryProductShow() {
                     <Boxes className="size-5 text-primary" />
                     Daftar Unit Fisik
                   </CardTitle>
-                  <p className="mt-1 text-xs text-muted-foreground">Preview unit terbaru langsung di detail barang.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Unit terbaru ditampilkan di sini.</p>
                 </div>
                 <Button
                   type="button"
@@ -617,7 +617,7 @@ export function InventoryProductShow() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-semibold">Daftar Unit ({summary.total_unit})</h2>
-                  <p className="text-xs text-muted-foreground">Unit fisik adalah sumber kebenaran kesiapan dan operasional.</p>
+                  <p className="text-xs text-muted-foreground">Kesiapan dan penggunaan setiap unit mengikuti catatan unit fisik.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button asChild variant="outline" className="h-9 rounded-xl px-3 text-xs">
@@ -750,8 +750,8 @@ export function InventoryProductShow() {
         <div className="space-y-3">
           <div className="flex items-end justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold">Riwayat Aktivitas</h2>
-              <p className="text-sm text-muted-foreground">Aktivitas terbaru dari unit-unit barang ini.</p>
+              <h2 className="text-base font-semibold">Riwayat Unit</h2>
+              <p className="text-sm text-muted-foreground">Catatan aktivitas terbaru dari unit barang ini.</p>
             </div>
             <Button asChild variant="ghost" className="h-9 rounded-full px-3 text-xs text-primary">
               <Link to={paths.inventaris + "?mode=units&barangId=" + product.barang_id}>

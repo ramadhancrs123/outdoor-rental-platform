@@ -44,7 +44,7 @@ export function UnitIdentity({ unit, compact = false }: { unit: InventoryUnit; c
           {unit.varian?.nama ? ` · ${unit.varian.nama}` : ""}
         </p>
         {!compact && unit.serial_number ? (
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">Serial {unit.serial_number}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">Nomor seri {unit.serial_number}</p>
         ) : null}
       </div>
     </div>
@@ -55,8 +55,8 @@ function getReadinessCopy(unit: InventoryUnit, operational?: InventoryOperationa
   switch (unit.status) {
     case "inspection_pending":
       return {
-        title: "Menunggu pemeriksaan return",
-        description: "Pemeriksaan terstruktur dimulai dari Pengembalian setelah unit diterima.",
+        title: "Menunggu pemeriksaan pengembalian",
+        description: "Pemeriksaan dilakukan setelah unit diterima kembali.",
         action: null,
         href: null,
         icon: CheckCircle2,
@@ -67,7 +67,7 @@ function getReadinessCopy(unit: InventoryUnit, operational?: InventoryOperationa
         title: "Dalam perawatan",
         description: operational?.openMaintenance.length
           ? `${operational.openMaintenance.length} pekerjaan perawatan masih terbuka.`
-          : "Unit sedang berada pada state perawatan.",
+          : "Unit sedang dalam perawatan.",
         action: "Buka Perawatan",
         href: paths.perawatan + "?unit_id=" + unit.unit_barang_id,
         icon: Wrench,
@@ -97,7 +97,7 @@ function getReadinessCopy(unit: InventoryUnit, operational?: InventoryOperationa
     case "damaged":
       return {
         title: "Rusak",
-        description: "Kondisi fisik perlu ditangani melalui workflow Perawatan.",
+        description: "Kondisi fisik perlu ditangani melalui menu Perawatan.",
         action: "Buka Perawatan",
         href: paths.perawatan + "?unit_id=" + unit.unit_barang_id,
         icon: Wrench,
@@ -105,7 +105,7 @@ function getReadinessCopy(unit: InventoryUnit, operational?: InventoryOperationa
     case "ready":
       return {
         title: "Siap secara fisik",
-        description: "Siap Disewakan menunjukkan kondisi fisik unit. Ketersediaan untuk periode sewa tetap perlu diperiksa melalui Reservasi/Penyewaan.",
+        description: "Siap Disewakan menunjukkan kondisi fisik unit. Ketersediaan pada tanggal sewa tetap perlu diperiksa melalui Reservasi atau Penyewaan.",
         action: null,
         href: null,
         icon: CheckCircle2,
@@ -166,11 +166,11 @@ export function InventoryContextFacts({ operational }: { operational: InventoryO
     <div className="grid gap-3 md:grid-cols-3">
       <Card className="shadow-none">
         <CardContent className="space-y-1 p-4">
-          <p className="text-xs text-muted-foreground">Penetapan Unit Saat Ini</p>
-          <p className="font-semibold">{operational?.currentAssignment ? "Ada penetapan unit aktif" : "Tidak ada penetapan unit aktif"}</p>
+          <p className="text-xs text-muted-foreground">Penggunaan Unit Saat Ini</p>
+          <p className="font-semibold">{operational?.currentAssignment ? "Unit sedang digunakan" : "Tidak sedang digunakan"}</p>
           <p className="text-xs text-muted-foreground">
             {operational?.currentAssignment
-              ? "Pemakaian unit ditetapkan oleh workflow Penyewaan."
+              ? "Penggunaan unit dicatat melalui menu Penyewaan."
               : "Belum ada penetapan unit aktif."}
           </p>
         </CardContent>
@@ -194,9 +194,9 @@ export function InventoryContextFacts({ operational }: { operational: InventoryO
                 ? "Pemeriksaan terakhir tersedia"
                 : operational?.openMaintenance.length
                   ? `${operational.openMaintenance.length} perawatan terbuka`
-                  : "Belum ada fakta tambahan"}
+                  : "Belum ada catatan tambahan"}
           </p>
-          <p className="text-xs text-muted-foreground">Status akhir tetap dikelola pada menu masing-masing.</p>
+          <p className="text-xs text-muted-foreground">Rincian kegiatan dapat dilihat pada menu terkait.</p>
         </CardContent>
       </Card>
     </div>
@@ -336,14 +336,14 @@ export function QrLookupDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><QrCode className="size-5" />Pindai / Temukan Unit</DialogTitle>
           <DialogDescription>
-            QR hanya cara cepat menemukan unit. Setelah ditemukan, sistem tetap memvalidasi Usaha dan akses sebelum detail unit dibuka.
+            Pindai QR atau masukkan kode unit untuk membuka detail unit yang sesuai.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="grid min-h-28 place-items-center rounded-2xl border border-dashed bg-muted/30">
             <div className="text-center">
               <QrCode className="mx-auto size-9 text-muted-foreground" />
-              <p className="mt-2 text-xs text-muted-foreground">Pindai QR dengan kamera bila tersedia. Sebagai alternatif, masukkan kode yang tercetak pada QR unit.</p>
+              <p className="mt-2 text-xs text-muted-foreground">Gunakan kamera untuk memindai QR, atau masukkan kode yang tercetak pada label unit.</p>
             </div>
           </div>
           <div className="relative">
@@ -448,7 +448,7 @@ export function InventoryListSummary({
     <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
       <span>{count} unit</span>
       <span aria-hidden="true">·</span>
-      <span>{availabilityContext === "ready_now" ? "Siap secara fisik" : availabilityContext === "rental_active" ? "Sedang disewa" : availabilityContext === "attention" ? "Perlu perhatian" : "Semua konteks"}</span>
+      <span>{availabilityContext === "ready_now" ? "Siap secara fisik" : availabilityContext === "rental_active" ? "Sedang disewa" : availabilityContext === "attention" ? "Perlu perhatian" : "Semua keadaan"}</span>
     </div>
   );
 }

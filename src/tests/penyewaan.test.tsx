@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const serviceMock = vi.hoisted(() => ({
   getPenyewaanContext: vi.fn(),
+  getRentalOverviewCounts: vi.fn(),
   listRentals: vi.fn(),
   getRental: vi.fn(),
   getRentalCapabilities: vi.fn(),
@@ -38,6 +39,8 @@ function wrapper(element: React.ReactNode, route: string) { return render(<Query
 describe("Penyewaan read-side",()=> {
   beforeEach(()=> {
     serviceMock.getPenyewaanContext.mockReset();
+    serviceMock.getRentalOverviewCounts.mockReset();
+    serviceMock.getRentalOverviewCounts.mockResolvedValue({ total: 2, active: 1, completed: 1, fines: 1 });
     serviceMock.listRentals.mockReset();
     serviceMock.getRental.mockReset();
     serviceMock.getRentalCapabilities.mockReturnValue({read:true,mutation:false,reason:"Trusted rental command belum tersedia."});
@@ -55,7 +58,13 @@ describe("Penyewaan read-side",()=> {
 
     expect((await screen.findAllByText("RNT-001")).length).toBeGreaterThan(0);
     expect((await screen.findAllByText("RNT-002")).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Penyewaan dikelompokkan berdasarkan penyewa/)).toBeInTheDocument();
+    expect(screen.queryByText(/Penyewaan dikelompokkan berdasarkan penyewa/)).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Ringkasan penyewaan" })).toBeInTheDocument();
+    expect(screen.getByText("Aktif")).toBeInTheDocument();
+    expect(screen.getByText("Selesai")).toBeInTheDocument();
+    expect(screen.getByText("Denda")).toBeInTheDocument();
+    expect(screen.queryByText("Siap ambil")).not.toBeInTheDocument();
+    expect(screen.getByText("Denda").parentElement).toHaveTextContent("1");
     const activeRentalTrigger = screen.getByRole("button", { name: /Ahmad Outdoor.*RNT-001/ });
     expect(activeRentalTrigger).toBeInTheDocument();
     expect(screen.queryByText("Tenda Dome 4P")).not.toBeInTheDocument();
@@ -68,21 +77,20 @@ describe("Penyewaan read-side",()=> {
     expect(completionLinks[0].getAttribute("href")).toBe("/penyewaan/rental-1#rental-operational");
     expect(screen.getAllByRole("link", { name: "Lihat Detail Sewa" })).toHaveLength(1);
   });
-  test("mobile rental list exposes compact filter controls without losing expandable cards",async()=> {
+  test("mobile rental list keeps status visible and uses a compact start-date sheet",async()=> {
     serviceMock.getPenyewaanContext.mockResolvedValue({ ...context, timezone:"Asia/Jakarta" });
     serviceMock.listRentals.mockResolvedValue({ rentals:[rental], total:1 });
     wrapper(<RentalList/>,"/penyewaan");
 
-    expect(await screen.findByRole("heading",{level:1,name:"Daftar Penyewaan"})).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Nama penyewa, nomor rental, atau unit...")).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:/Semua/})).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:/Tanggal/})).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:/^Penyewa$/})).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:/^Status$/})).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:/^Status$/}));
-    expect(await screen.findByText("Filter Penyewaan")).toBeInTheDocument();
-    expect(screen.getByText("Status penyewaan")).toBeInTheDocument();
-    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    expect(await screen.findByRole("heading",{level:1,name:"Penyewaan"})).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Cari nama, nomor, atau unit...")).toBeInTheDocument();
+    expect(screen.getByRole("combobox",{name:"Status penyewaan"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:/^Penyewa$/})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Filter Tanggal Mulai"}));
+    expect(await screen.findByText("Rentang Tanggal Mulai")).toBeInTheDocument();
+    expect(screen.getByLabelText("Dari")).toHaveAttribute("type","date");
+    expect(screen.getByLabelText("Sampai")).toHaveAttribute("type","date");
+    expect(screen.getByRole("button",{name:"Selesai"})).toBeInTheDocument();
   });
 
   test("rental detail keeps inventory and finance ownership boundaries",async()=> {

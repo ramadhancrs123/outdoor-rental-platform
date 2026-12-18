@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import {
   ArrowRight,
@@ -23,9 +23,12 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { createClientId } from "@/lib/client-id";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,7 +51,9 @@ import {
   listInventoryUnits,
   listInventoryVariants,
   type InventoryListFilters,
+  type InventoryProductOverview,
 } from "@/features/inventaris";
+import { getCatalogProduct, setCatalogProductStatus } from "@/features/katalog";
 import { formatInventoryDateTime } from "@/features/inventaris";
 import {
   InventoryListSummary,
@@ -66,8 +71,38 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Inventaris gagal dimuat.";
 }
 
+function InventoryProductActions({
+  product,
+  onStatusAction,
+}: {
+  product: InventoryProductOverview;
+  onStatusAction: (product: InventoryProductOverview) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" className="size-9 shrink-0 rounded-xl" aria-label={"Aksi " + product.nama}>
+          <EllipsisVertical />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuItem asChild><Link to={paths.inventarisBarang + "/" + product.barang_id}>Buka detail</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link to={paths.inventaris + "?mode=units&barangId=" + product.barang_id}>Lihat unit fisik</Link></DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild><Link to={paths.katalog + "/show/" + product.barang_id}>Buka katalog</Link></DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => onStatusAction(product)}>
+          {product.status === "active" ? "Nonaktifkan barang" : "Aktifkan barang"}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function InventoryList() {
   const [searchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const [statusTarget, setStatusTarget] = useState<InventoryProductOverview | null>(null);
   const initialMode = searchParams.get("mode") === "quantity"
     ? "quantity"
     : searchParams.get("mode") === "units"
@@ -101,6 +136,44 @@ export function InventoryList() {
     queryFn: getInventarisContext,
     staleTime: 60_000,
   });
+  const productStatusMutation = useMutation({
+    mutationFn: async ({ product, status }: { product: InventoryProductOverview; status: "active" | "inactive" }) => {
+      if (!context.data?.usahaId) throw new Error("Data usaha belum tersedia.");
+      // Keep the existing optimistic-concurrency contract by reading the latest version first.
+      const current = await getCatalogProduct(context.data.usahaId, product.barang_id);
+      return setCatalogProductStatus(
+        context.data.usahaId,
+        product.barang_id,
+        status,
+        current.updated_at,
+        { idempotencyKey: "inventory-product-status-" + createClientId() },
+      );
+    },
+    onSuccess: async (_, variables) => {
+      setStatusTarget(null);
+      toast.success(variables.status === "inactive" ? "Barang dinonaktifkan." : "Barang diaktifkan.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["inventaris", "product-overview"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventaris", "products"] }),
+        queryClient.invalidateQueries({ queryKey: ["katalog"] }),
+      ]);
+    },
+    onError: (error) => {
+      const message = error instanceof Error ? error.message : "Status barang gagal diperbarui.";
+      if (message.startsWith("UNKNOWN_OUTCOME:")) {
+        setStatusTarget(null);
+        toast.error("Hasil perubahan belum dapat dipastikan. Daftar barang sedang diperbarui; periksa status sebelum mencoba kembali.");
+        void Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["inventaris", "product-overview"] }),
+          queryClient.invalidateQueries({ queryKey: ["inventaris", "products"] }),
+          queryClient.invalidateQueries({ queryKey: ["katalog"] }),
+        ]);
+        return;
+      }
+      toast.error(message);
+    },
+  });
+
   const locations = useQuery({
     queryKey: ["inventaris", "locations", context.data?.usahaId],
     queryFn: () => listInventoryLocations(context.data!.usahaId),
@@ -263,7 +336,7 @@ export function InventoryList() {
           <Link to={paths.inventaris}>Barang fisik</Link>
         </Button>
         <Button asChild size="sm" variant={viewMode === "quantity" ? "default" : "ghost"} className="h-9 shrink-0 rounded-lg px-3 text-xs">
-          <Link to={paths.inventaris + "?mode=quantity"}>Stok kuantitas</Link>
+          <Link to={paths.inventaris + "?mode=quantity"}>Stok jumlah</Link>
         </Button>
         <Button asChild size="sm" variant={viewMode === "units" ? "default" : "ghost"} className="h-9 shrink-0 rounded-lg px-3 text-xs">
           <Link to={paths.inventaris + "?mode=units"}>Unit fisik</Link>
@@ -455,7 +528,7 @@ export function InventoryList() {
         <header className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-muted-foreground">Inventaris</p>
-            <h1 className="text-xl font-bold tracking-tight">{viewMode === "units" ? "Semua Unit" : viewMode === "quantity" ? "Stok Kuantitas" : "Paket"}</h1>
+            <h1 className="text-xl font-bold tracking-tight">{viewMode === "units" ? "Semua Unit" : viewMode === "quantity" ? "Stok Jumlah" : "Paket"}</h1>
           </div>
           <div className="flex gap-2">
             {viewMode !== "quantity" ? <Button type="button" variant="outline" className="h-10 rounded-xl" onClick={() => void handleExport()} disabled={exporting}>
@@ -513,7 +586,10 @@ export function InventoryList() {
                         {product.cover_url ? <img src={product.cover_url} alt={product.nama} className="size-full object-cover" /> : <div className="grid size-full place-items-center text-primary/70"><ImagePlus className="size-7" /></div>}
                       </Link>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold">{product.nama}</p>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <p className="truncate text-sm font-bold">{product.nama}</p>
+                          {product.status !== "active" ? <Badge variant="secondary" className="shrink-0 rounded-full px-1.5 py-0 text-[9px]">Nonaktif</Badge> : null}
+                        </div>
                         <p className="truncate text-xs text-muted-foreground">{product.kategori_nama ?? "Tanpa kategori"}</p>
                         <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
                           <span className="font-semibold text-foreground">{product.total_unit} unit</span>
@@ -522,9 +598,7 @@ export function InventoryList() {
                           <span className="text-rose-600">{product.attention_unit} perhatian</span>
                         </div>
                       </div>
-                      <Button asChild variant="ghost" size="icon" className="size-9 shrink-0 rounded-xl">
-                        <Link to={paths.inventarisBarang + "/" + product.barang_id} aria-label={"Buka " + product.nama}><ArrowRight /></Link>
-                      </Button>
+                      <InventoryProductActions product={product} onStatusAction={setStatusTarget} />
                     </div>
                   </Card>
                 ))}
@@ -547,19 +621,10 @@ export function InventoryList() {
                             {product.cover_url ? <img src={product.cover_url} alt={product.nama} className="size-full object-cover transition duration-300 group-hover:scale-[1.02]" /> : <div className="grid size-full place-items-center bg-primary/[0.035] text-primary/70"><ImagePlus className="size-10" /></div>}
                           </Link>
                           <span className={"absolute left-2 top-2 rounded-lg px-2.5 py-1 text-[10px] font-semibold shadow-sm " + displayState.badge}>{displayState.label}</span>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button type="button" variant="secondary" size="icon" className="absolute right-2 top-2 size-8 rounded-lg bg-background/95 shadow-sm" aria-label={"Menu " + product.nama}>
-                                <EllipsisVertical />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                              <DropdownMenuItem asChild><Link to={paths.inventarisBarang + "/" + product.barang_id}>Buka detail</Link></DropdownMenuItem>
-                              <DropdownMenuItem asChild><Link to={paths.inventaris + "?mode=units&barangId=" + product.barang_id}>Lihat unit fisik</Link></DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem asChild><Link to={paths.katalog + "/show/" + product.barang_id}>Buka katalog</Link></DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                          {product.status !== "active" ? <span className="absolute left-2 top-9 rounded-lg border border-border bg-background/95 px-2 py-1 text-[9px] font-semibold text-muted-foreground shadow-sm">Barang nonaktif</span> : null}
+                          <div className="absolute right-2 top-2 rounded-lg bg-background/95 shadow-sm">
+                            <InventoryProductActions product={product} onStatusAction={setStatusTarget} />
+                          </div>
                         </div>
                         <Link to={paths.inventarisBarang + "/" + product.barang_id} className="block px-2.5 pb-2.5 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
                           <p className="truncate text-[13px] font-bold leading-5">{product.nama}</p>
@@ -622,7 +687,7 @@ export function InventoryList() {
               id="inventory-search"
               value={filters.search}
               onChange={(event) => updateFilter("search", event.target.value)}
-              placeholder="Cari kode unit, serial, barang, varian, ..."
+              placeholder="Cari kode unit, nomor seri, barang, varian, lokasi, atau status…"
               className="h-11 rounded-xl bg-background pl-9"
               autoComplete="off"
             />
@@ -631,7 +696,7 @@ export function InventoryList() {
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 overscroll-contain" aria-label="Filter cepat inventaris">
             {([
               ["all", "Semua unit"],
-              ["ready_now", "Sewakan"],
+              ["ready_now", "Siap secara fisik"],
               ["rental_active", "Sedang Disewa"],
               ["attention", "Perhatian"],
             ] as const).map(([value, label]) => (
@@ -725,11 +790,11 @@ export function InventoryList() {
                 )
               }
             >
-              <SelectTrigger aria-label="Filter konteks ketersediaan saat ini" className="h-10 w-full rounded-xl sm:w-56">
-                <SelectValue placeholder="Konteks" />
+              <SelectTrigger aria-label="Filter keadaan unit" className="h-10 w-full rounded-xl sm:w-56">
+                <SelectValue placeholder="Keadaan unit" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Semua konteks</SelectItem>
+                <SelectItem value="all">Semua keadaan</SelectItem>
                 <SelectItem value="ready_now">Siap secara fisik</SelectItem>
                 <SelectItem value="rental_active">Sedang disewa</SelectItem>
                 <SelectItem value="attention">Perlu perhatian</SelectItem>
@@ -838,7 +903,7 @@ export function InventoryList() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">Konteks ketersediaan</label>
+              <label className="text-sm font-medium">Keadaan unit</label>
               <Select
                 value={filters.availabilityContext}
                 onValueChange={(value) =>
@@ -848,11 +913,11 @@ export function InventoryList() {
                   )
                 }
               >
-                <SelectTrigger aria-label="Konteks ketersediaan" className="h-11 w-full rounded-xl">
-                  <SelectValue placeholder="Pilih konteks…" />
+                <SelectTrigger aria-label="Keadaan unit" className="h-11 w-full rounded-xl">
+                  <SelectValue placeholder="Pilih keadaan unit…" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">Semua konteks</SelectItem>
+                  <SelectItem value="all">Semua keadaan</SelectItem>
                   <SelectItem value="ready_now">Siap secara fisik</SelectItem>
                   <SelectItem value="rental_active">Sedang disewa</SelectItem>
                   <SelectItem value="attention">Perlu perhatian</SelectItem>
@@ -941,7 +1006,7 @@ export function InventoryList() {
             <div>
               <h2 className="font-semibold">Belum ada unit barang</h2>
               <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">
-                Tidak ada unit fisik yang cocok dengan search atau filter saat ini.
+                Tidak ada unit yang sesuai dengan pencarian atau filter saat ini.
               </p>
             </div>
             {capabilities.mutation && !filters.search && filters.availabilityContext === "all" ? (
@@ -975,7 +1040,7 @@ export function InventoryList() {
                     <th className="px-5 py-3 font-medium">Lokasi</th>
                     <th className="px-5 py-3 font-medium">Kondisi</th>
                     <th className="px-5 py-3 font-medium">Penyewaan</th>
-                    <th className="px-5 py-3 font-medium">Updated</th>
+                    <th className="px-5 py-3 font-medium">Diperbarui</th>
                     <th className="px-5 py-3 text-right font-medium">Aksi</th>
                   </tr>
                 </thead>
@@ -1078,6 +1143,36 @@ export function InventoryList() {
           <InventoryPackageAvailabilityView packages={packages.data ?? []} usahaId={context.data.usahaId} />
         )
       ) : null}
+
+      <Dialog open={Boolean(statusTarget)} onOpenChange={(open) => !open && !productStatusMutation.isPending && setStatusTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{statusTarget?.status === "active" ? "Nonaktifkan barang?" : "Aktifkan barang?"}</DialogTitle>
+            <DialogDescription>
+              {statusTarget?.status === "active"
+                ? "Barang tidak lagi aktif ditawarkan. Data master, unit fisik, dan histori tetap tersimpan; status unit tidak berubah."
+                : "Barang kembali aktif di sistem admin. Tampilan website publik tetap mengikuti pengaturannya sendiri."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={productStatusMutation.isPending} onClick={() => setStatusTarget(null)}>Batal</Button>
+            <Button
+              type="button"
+              variant={statusTarget?.status === "active" ? "destructive" : "default"}
+              disabled={!statusTarget || productStatusMutation.isPending}
+              onClick={() => {
+                if (!statusTarget) return;
+                productStatusMutation.mutate({
+                  product: statusTarget,
+                  status: statusTarget.status === "active" ? "inactive" : "active",
+                });
+              }}
+            >
+              {productStatusMutation.isPending ? "Menyimpan…" : "Konfirmasi"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <QrLookupDialog open={qrOpen} onOpenChange={setQrOpen} context={context.data} />
       <UnitQrBatchPrintDialog

@@ -199,6 +199,9 @@ describe("Reservasi read-side", () => {
       status: "draft",
       stock_lock_status: "not_locked",
       permintaan_sewa_id: "request-1",
+      smart_booking_id: "smart-booking-1",
+      reference_code: "AK123456",
+      workflow_status: "acknowledged",
     });
     fireEvent.click(screen.getByRole("button", { name: "Buat Reservasi" }));
 

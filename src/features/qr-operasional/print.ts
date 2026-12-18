@@ -99,7 +99,7 @@ function renderAmountRow(label: string, amount: number, currencyCode: string, ki
 }
 
 /** The single compact renderer shared by preview, native thermal print, PDF, and PNG. */
-export function buildRentalReceiptHtml(receipt: RentalReceiptData, qrDataUrl: string, logoDataUrl = "/logo.webp") {
+export function buildRentalReceiptHtml(receipt: RentalReceiptData, qrDataUrl: string, logoDataUrl = "/logo-thermal.png") {
   const currency = receipt.currency_code || "IDR";
   const rentalLines = receipt.lines.map((line) => renderReceiptLine(line, line.currency_code || currency, "SEWA")).join("");
   const saleLines = (receipt.sale_lines ?? []).map((line) => renderReceiptLine(line, line.currency_code || currency, "JUAL")).join("");
@@ -149,64 +149,65 @@ export function buildRentalReceiptHtml(receipt: RentalReceiptData, qrDataUrl: st
 <style>
 @page { size: 58mm auto; margin: 0; }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; background: #fff; }
-body { width: 58mm; color: #111827; font-family: Arial, Helvetica, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body, body * { color: #000 !important; }
+html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+body { width: 58mm; color: #000; font-family: Arial, Helvetica, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .receipt { width: 52mm; margin: 0 auto; padding: 3mm 0 4mm; }
 .center { text-align: center; }
 .brand-logo { display: block; width: 10mm; height: 10mm; object-fit: contain; margin: 0 auto 1.2mm; }
 .brand { font-size: 10pt; line-height: 1.1; font-weight: 900; letter-spacing: .055em; text-transform: uppercase; }
-.tagline { margin-top: .7mm; font-size: 6.1pt; line-height: 1.2; letter-spacing: .025em; color: #6b7280; font-weight: 600; }
-.business-address { margin-top: 1.3mm; font-size: 6.7pt; line-height: 1.3; color: #4b5563; overflow-wrap: anywhere; }
-.business-contact { margin-top: .6mm; font-size: 6.5pt; line-height: 1.3; color: #4b5563; overflow-wrap: anywhere; }
-.rule { border-top: .35mm solid #111827; margin: 2.5mm 0; }
-.rule-soft { border-top: .2mm dashed #9ca3af; margin: 1.8mm 0; }
+.tagline { margin-top: .7mm; font-size: 6.1pt; line-height: 1.2; letter-spacing: .025em; color: #000; font-weight: 600; }
+.business-address { margin-top: 1.3mm; font-size: 6.7pt; line-height: 1.3; color: #000; overflow-wrap: anywhere; }
+.business-contact { margin-top: .6mm; font-size: 6.5pt; line-height: 1.3; color: #000; overflow-wrap: anywhere; }
+.rule { border-top: .35mm solid #000; margin: 2.5mm 0; }
+.rule-soft { border-top: .2mm dashed #000; margin: 1.8mm 0; }
 .title { font-size: 8.2pt; line-height: 1.15; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
 .section { margin-top: 2.3mm; }
-.section-title { margin-bottom: 1.2mm; font-size: 6.7pt; line-height: 1.1; font-weight: 850; letter-spacing: .085em; text-transform: uppercase; color: #374151; }
+.section-title { margin-bottom: 1.2mm; font-size: 6.7pt; line-height: 1.1; font-weight: 850; letter-spacing: .085em; text-transform: uppercase; color: #000; }
 .meta-grid { display: grid; gap: .8mm; }
 .meta-row, .amount-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 2mm; font-size: 6.8pt; line-height: 1.3; }
-.meta-row span, .amount-row span { color: #6b7280; min-width: 0; }
-.meta-row strong, .amount-row strong { max-width: 31mm; text-align: right; color: #111827; overflow-wrap: anywhere; }
+.meta-row span, .amount-row span { color: #000; min-width: 0; }
+.meta-row strong, .amount-row strong { max-width: 31mm; text-align: right; color: #000; overflow-wrap: anywhere; }
 .amount-row { margin-top: .9mm; }
-.amount-row.discount strong { color: #111827; }
+.amount-row.discount strong { color: #000; }
 .renter-name { font-size: 8pt; line-height: 1.2; font-weight: 800; overflow-wrap: anywhere; }
-.renter-contact { margin-top: .6mm; font-size: 6.8pt; color: #4b5563; }
+.renter-contact { margin-top: .6mm; font-size: 6.8pt; color: #000; }
 .item { margin: 1.7mm 0; }
 .item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1.5mm; }
 .item-heading { display: flex; align-items: flex-start; gap: 1mm; min-width: 0; max-width: 35mm; }
-.item-kind { flex: 0 0 auto; margin-top: .1mm; padding: .35mm .7mm; border: .15mm solid #9ca3af; border-radius: .7mm; font-size: 5pt; line-height: 1.15; font-weight: 800; letter-spacing: .04em; }
+.item-kind { flex: 0 0 auto; margin-top: .1mm; padding: .35mm .7mm; border: .15mm solid #000; border-radius: .7mm; font-size: 5pt; line-height: 1.15; font-weight: 800; letter-spacing: .04em; }
 .item-kind.jual { border-style: dashed; }
 .item-name { min-width: 0; font-size: 6.8pt; line-height: 1.25; font-weight: 750; overflow-wrap: anywhere; }
 .item-total { flex: 0 0 auto; max-width: 17mm; font-size: 7pt; line-height: 1.25; font-weight: 850; text-align: right; overflow-wrap: anywhere; }
-.variant { font-weight: 500; color: #4b5563; }
-.item-subrow { display: flex; justify-content: space-between; gap: 2mm; margin-top: .6mm; font-size: 6pt; line-height: 1.2; color: #6b7280; }
-.item-subrow strong { flex: 0 0 auto; text-align: right; color: #4b5563; }
-.item-subrow.promo strong { color: #111827; }
-.item-meta { margin-top: .5mm; font-size: 6pt; color: #6b7280; line-height: 1.2; }
-.summary { margin-top: 2.5mm; padding-top: 1.6mm; border-top: .25mm dashed #6b7280; }
+.variant { font-weight: 500; color: #000; }
+.item-subrow { display: flex; justify-content: space-between; gap: 2mm; margin-top: .6mm; font-size: 6pt; line-height: 1.2; color: #000; }
+.item-subrow strong { flex: 0 0 auto; text-align: right; color: #000; }
+.item-subrow.promo strong { color: #000; }
+.item-meta { margin-top: .5mm; font-size: 6pt; color: #000; line-height: 1.2; }
+.summary { margin-top: 2.5mm; padding-top: 1.6mm; border-top: .25mm dashed #000; }
 .summary .amount-row { font-size: 6.9pt; }
-.discount-heading { margin-top: 1.8mm; font-size: 6pt; font-weight: 800; letter-spacing: .07em; color: #6b7280; }
-.total-box { margin-top: 2.1mm; padding: 2mm 0; border-top: .4mm solid #111827; border-bottom: .4mm solid #111827; }
+.discount-heading { margin-top: 1.8mm; font-size: 6pt; font-weight: 800; letter-spacing: .07em; color: #000; }
+.total-box { margin-top: 2.1mm; padding: 2mm 0; border-top: .4mm solid #000; border-bottom: .4mm solid #000; }
 .total-row { display: flex; align-items: baseline; justify-content: space-between; gap: 2mm; }
 .total-label { font-size: 8pt; font-weight: 900; letter-spacing: .035em; }
 .total-value { max-width: 29mm; font-size: 9.8pt; font-weight: 950; text-align: right; overflow-wrap: anywhere; }
-.payment-section { padding-top: 1.5mm; border-top: .2mm dashed #9ca3af; }
-.small-note { font-size: 6.1pt; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #4b5563; }
-.small-note strong { color: #111827; font-weight: 900; }
+.payment-section { padding-top: 1.5mm; border-top: .2mm dashed #000; }
+.small-note { font-size: 6.1pt; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #000; }
+.small-note strong { color: #000; font-weight: 900; }
 .receipt-note { margin-top: 2mm; }
 .receipt-note .section-title { text-transform: none; }
 .qr-wrap { margin-top: 3mm; text-align: center; }
 .qr { width: 24mm; height: 24mm; display: block; margin: 0 auto 1.3mm; image-rendering: crisp-edges; }
 .qr-caption { font-size: 6.5pt; line-height: 1.2; font-weight: 850; letter-spacing: .08em; }
 .footer-message { margin-top: 2.2mm; text-align: center; font-size: 6.7pt; line-height: 1.25; font-weight: 800; letter-spacing: .025em; }
-.system-attribution { margin-top: 1.1mm; text-align: center; font-size: 5.1pt; line-height: 1.2; color: #6b7280; letter-spacing: .035em; }
+.system-attribution { margin-top: 1.1mm; text-align: center; font-size: 5.1pt; line-height: 1.2; color: #000; letter-spacing: .035em; }
 @media screen { body { margin: 0 auto; } }
 </style>
 </head>
 <body>
 <main class="receipt">
   <header class="center">
-    <img class="brand-logo" src="${escapeHtml(logoDataUrl || "/logo.webp")}" alt="Logo Akasha Outdoor" />
+    <img class="brand-logo" src="${escapeHtml(logoDataUrl || "/logo-thermal.png")}" alt="Logo Akasha Outdoor" />
     <div class="brand">AKASHA OUTDOOR</div>
     <div class="tagline">ready for your wild journey</div>
     ${address}${contactHtml}
@@ -278,7 +279,7 @@ export async function printHtmlDocument(
     const bridge = (window as Window & { AndroidInterface?: AndroidPrintBridge }).AndroidInterface;
     if (bridge) {
       if (typeof bridge.printThermalHtml !== "function") {
-        throw new Error("Versi aplikasi Android belum mendukung pencetakan struk thermal. Pasang APK Rental Outdoor terbaru.");
+        throw new Error("Versi aplikasi Android belum mendukung pencetakan struk thermal. Perbarui APK Akasha Outdoor.");
       }
       const accepted = bridge.printThermalHtml(html, options.documentName ?? "Struk Penyewaan 58 mm");
       if (!accepted) throw new Error("Android tidak dapat menyiapkan pencetakan struk. Perbarui aplikasi lalu coba lagi.");

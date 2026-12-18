@@ -36,6 +36,15 @@ const financeReport = {
     recorded_expense_transaction_count: 1,
     recorded_payment_amount: 1500000,
     recorded_payment_count: 2,
+    purchase_cash_out: 100000,
+    other_cash_out: 200000,
+    retail_gross_sales: 500000,
+    retail_known_hpp: 250000,
+    retail_gross_profit_known: 250000,
+    retail_hpp_unknown_revenue: 0,
+    retail_hpp_coverage_pct: 100,
+    retail_bonus_hpp_cost: 0,
+    retail_bonus_hpp_unknown_lines: 0,
     reversal_income_in_period: 0,
     reversal_expense_in_period: 0,
   }],
@@ -87,6 +96,19 @@ const financeReport = {
   stakeholderCashSegregations: [],
   financeHealth: { status: "HEALTHY", critical: {}, attention: {}, principle: "Tes" },
   reconciliationFindings: [],
+  retailSales: [],
+  retailSaleLines: [],
+  purchases: [],
+  purchaseLines: [],
+  purchaseReceipts: [],
+  purchaseReceiptLines: [],
+  promotionUsage: [],
+  rentalAssetCostCoverage: {
+    total_units: 12,
+    units_with_acquisition_cost: 2,
+    units_without_acquisition_cost: 10,
+    known_acquisition_cost_value: 10000,
+  },
 } as unknown as FinanceExportReport;
 
 const rentalReport = {
@@ -147,6 +169,10 @@ describe("Laporan exports", () => {
     expect(formatFinanceDirection("expense")).toBe("Keluar");
     expect(formatFinanceKind("finance_reversal")).toBe("Koreksi transaksi keuangan");
     expect(formatFinanceSource("purchase")).toBe("Pembelian");
+    expect(formatFinanceSource("sale")).toBe("Penjualan retail");
+    expect(formatFinanceSource("stakeholder_cash_segregation")).toBe("Pemisahan kas pemilik");
+    expect(formatFinanceKind("sales_payment")).toBe("Pembayaran penjualan retail");
+    expect(formatFinanceKind("transfer")).toBe("Transfer internal");
     expect(formatPaymentKind("pelunasan")).toBe("Pelunasan");
   });
 
@@ -181,6 +207,7 @@ describe("Laporan exports", () => {
       expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(
         expect.arrayContaining([
           "Ringkasan",
+          "Kesiapan Aset Rental",
           "Transaksi",
           "Akun Operasional",
           "Akun Belum Diklasifikasi",

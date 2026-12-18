@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownRight,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
   BarChart3,
@@ -20,7 +21,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { FinancePeriodCompact, FinanceShell } from "@/components/keuangan/finance-ui";
+import { FinanceInfoPopover, FinancePeriodCompact, FinanceShell } from "@/components/keuangan/finance-ui";
 import {
   createFinanceAccount,
   getFinanceExpenseAnalysis,
@@ -308,7 +309,7 @@ export function FinanceHome() {
           <CardContent className="p-3.5">
             <div className="flex items-start justify-between gap-1">
               <div>
-                <p className="text-[9px] font-medium text-muted-foreground">Pengeluaran Tercatat</p>
+                <p className="text-[9px] font-medium text-muted-foreground">Kas Keluar Tercatat</p>
                 <p className="mt-1 text-[15px] font-bold tracking-tight tabular-nums text-rose-800 dark:text-rose-200">{formatFinanceMoney(summary.data.recorded_expense)}</p>
                 <p className="mt-1 text-[8px] text-muted-foreground">{summary.data.recorded_expense_transaction_count} transaksi</p>
               </div>
@@ -321,9 +322,13 @@ export function FinanceHome() {
           <CardContent className="p-3.5">
             <div className="flex items-start justify-between gap-1">
               <div>
-                <p className="text-[9px] font-medium text-muted-foreground">Net Arus Transaksi</p>
+                <div className="flex items-center gap-1">
+                  <p className="text-[9px] font-medium text-muted-foreground">Arus Kas Operasional</p>
+                  <FinanceInfoPopover label="Informasi arus kas operasional" title="Arus kas operasional">
+                    Ini adalah pemasukan dikurangi kas keluar tercatat pada periode terpilih. Transfer internal antar akun tidak dihitung. Angka ini bukan laba bersih atau saldo kas akhir.
+                  </FinanceInfoPopover>
+                </div>
                 <p className="mt-1 text-[15px] font-bold tracking-tight tabular-nums text-sky-800 dark:text-sky-200">{formatFinanceMoney(summary.data.net_operational_movement)}</p>
-                <p className="mt-1 text-[8px] text-muted-foreground">Bukan laba bersih</p>
               </div>
               <span className="grid size-7 place-items-center rounded-lg bg-white/70 text-sky-700 dark:bg-sky-950/30 dark:text-sky-300"><BarChart3 className="size-3.5" /></span>
             </div>
@@ -334,7 +339,12 @@ export function FinanceHome() {
       <Card className="rounded-2xl border-border/60 shadow-none">
         <CardContent className="space-y-3 p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-bold">Rincian sumber transaksi</p>
+            <div className="flex items-center gap-1">
+              <p className="text-[11px] font-bold">Rincian sumber transaksi</p>
+              <FinanceInfoPopover label="Informasi rincian sumber transaksi" title="Cara membaca mutasi">
+                Transfer internal dan penarikan pribadi tidak dihitung sebagai pendapatan atau biaya usaha. Mutasi saldo tetap mencatat perpindahan pada akun sumber dan akun tujuan.
+              </FinanceInfoPopover>
+            </div>
             <span className="text-[9px] text-muted-foreground">Periode terpilih</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -351,11 +361,10 @@ export function FinanceHome() {
               <p className="mt-1 text-[13px] font-bold tabular-nums">{formatFinanceMoney(summary.data.purchase_cash_out)}</p>
             </div>
             <div className="rounded-xl bg-muted/40 p-3">
-              <p className="text-[9px] text-muted-foreground">Pengeluaran lainnya</p>
+              <p className="text-[9px] text-muted-foreground">Kas keluar selain pembelian</p>
               <p className="mt-1 text-[13px] font-bold tabular-nums">{formatFinanceMoney(summary.data.non_purchase_expense)}</p>
             </div>
           </div>
-          <p className="text-[9px] leading-4 text-muted-foreground">Rincian ini memisahkan sumber transaksi untuk laporan. Saldo akun kas/bank tetap mengikuti seluruh uang masuk dan keluar yang benar-benar tercatat.</p>
           <Link to={paths.financeRetail} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3 text-[10px] font-semibold text-primary transition-colors hover:bg-primary/10">
             Buka Analisis Retail <ArrowRight className="size-3.5" />
           </Link>
@@ -447,19 +456,20 @@ export function FinanceHome() {
             <div className="px-3 py-4 text-center text-[10px] text-muted-foreground">Memuat transaksi terbaru…</div>
           ) : recentItems.length ? (
             recentItems.slice(0, 5).map((item) => {
+              const transfer = item.arah === "transfer" || item.jenis === "transfer";
               const incoming = item.arah === "income" || item.arah === "masuk";
               return (
                 <Link key={item.transaksi_keuangan_id} to={transactionHref(item)} className="flex items-center gap-2.5 px-2.5 py-2.5 hover:bg-muted/20">
-                  <span className={"grid size-8 shrink-0 place-items-center rounded-lg " + (incoming ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-300" : "bg-rose-50 text-rose-700 dark:bg-rose-950/20 dark:text-rose-300")}>
-                    {incoming ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />}
+                  <span className={"grid size-8 shrink-0 place-items-center rounded-lg " + (transfer ? "bg-sky-50 text-sky-700 dark:bg-sky-950/20 dark:text-sky-300" : incoming ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-300" : "bg-rose-50 text-rose-700 dark:bg-rose-950/20 dark:text-rose-300")}>
+                    {transfer ? <ArrowLeftRight className="size-3.5" /> : incoming ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[10px] font-semibold">{incoming ? "Pemasukan" : "Pengeluaran"}</span>
+                    <span className="block truncate text-[10px] font-semibold">{transfer ? "Transfer internal" : incoming ? "Pemasukan" : "Pengeluaran"}</span>
                     <span className="mt-0.5 block truncate text-[9px] text-muted-foreground">{transactionSourceLabel(item)} · {item.nomor_transaksi}</span>
                   </span>
                   <span className="text-right">
-                    <span className={"block text-[10px] font-bold tabular-nums " + (incoming ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300")}>
-                      {incoming ? "+" : "−"}{formatFinanceMoney(Math.abs(Number(item.amount)), item.currency_code)}
+                    <span className={"block text-[10px] font-bold tabular-nums " + (transfer ? "text-sky-700 dark:text-sky-300" : incoming ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300")}>
+                      {transfer ? "" : incoming ? "+" : "−"}{formatFinanceMoney(Math.abs(Number(item.amount)), item.currency_code)}
                     </span>
                     <span className="mt-0.5 block text-[8px] text-muted-foreground">{formatFinanceDateTime(item.tanggal_transaksi, context.data.timezone)}</span>
                   </span>
@@ -500,7 +510,11 @@ export function FinanceHome() {
           <div className="space-y-2 border-t border-border/60 px-3.5 py-3.5">
             {accountFormOpen || !accounts.data?.length ? (
               <div className="grid gap-2">
-                <p className="text-[10px] leading-4 text-muted-foreground">Akun baru dibuat sebagai <strong>Akun Usaha / operasional</strong>. Pembuatan akun uang tidak membuat identitas Investor baru. Untuk menautkan akun kosong sebagai saldo Investor atau Pengelola, gunakan Konfigurasi Investor setelah akun dibuat.</p>
+                <div className="flex justify-end">
+                  <FinanceInfoPopover label="Informasi fungsi akun uang" title="Fungsi akun uang">
+                    Akun baru dari form ini dibuat sebagai akun usaha/operasional. Untuk menautkan akun ke saldo Investor atau Pengelola, buat akun terlebih dahulu lalu atur penautannya di Konfigurasi Investor. Pembuatan akun tidak membuat identitas Investor baru.
+                  </FinanceInfoPopover>
+                </div>
                 <div className="grid gap-2 min-[430px]:grid-cols-2">
                   <Input value={accountCode} onChange={(event) => setAccountCode(event.target.value.toUpperCase())} placeholder="Kode akun" className="h-10 rounded-xl text-xs" />
                   <Input value={accountName} onChange={(event) => setAccountName(event.target.value)} placeholder="Nama akun" className="h-10 rounded-xl text-xs" />
@@ -569,10 +583,15 @@ export function FinanceHome() {
             <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
           </summary>
           <div className="space-y-2 border-t border-border/60 px-3.5 py-3.5">
-            <Link to={paths.investorConfig} className="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/[0.035] px-3 py-3 hover:bg-primary/[0.06]">
-              <span className="min-w-0"><span className="block text-[10px] font-bold">Konfigurasi Investor</span><span className="mt-0.5 block text-[9px] leading-4 text-muted-foreground">Master konfigurasi portal Investor: persentase, cadangan, rentang periode, pengelola, dan fungsi akun.</span></span>
-              <ArrowRight className="size-4 shrink-0 text-primary" />
-            </Link>
+            <div className="flex items-center gap-1 rounded-xl border border-primary/20 bg-primary/[0.035] px-3 py-3">
+              <Link to={paths.investorConfig} className="flex min-w-0 flex-1 items-center justify-between gap-3 hover:text-primary">
+                <span className="min-w-0"><span className="block text-[10px] font-bold">Konfigurasi Investor</span><span className="mt-0.5 block text-[9px] leading-4 text-muted-foreground">Atur pembagian hasil dan akun pemilik.</span></span>
+                <ArrowRight className="size-4 shrink-0 text-primary" />
+              </Link>
+              <FinanceInfoPopover label="Informasi konfigurasi investor" title="Konfigurasi Investor">
+                Pengaturan mencakup persentase pembagian hasil, saldo cadangan, rentang periode, identitas Pengelola, dan penautan fungsi akun Investor/Pengelola.
+              </FinanceInfoPopover>
+            </div>
             {financeHealth ? (
               <div className="rounded-xl border border-border/60 bg-muted/15 px-3 py-2.5">
                 <p className="text-[10px] font-semibold">Status Keuangan</p>

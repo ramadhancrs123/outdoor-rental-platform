@@ -265,10 +265,55 @@ export async function listExpenses(usahaId: string, filters: FinanceListFilters)
 }
 
 export async function getTransaction(usahaId: string, id: string) {
-  const { data, error } = await supabase.from("transaksi_keuangan").select(TRANSACTION_SELECT).eq("usaha_id", usahaId).eq("transaksi_keuangan_id", id).maybeSingle();
+  const { data, error } = await supabase
+    .from("transaksi_keuangan")
+    .select(TRANSACTION_SELECT)
+    .eq("usaha_id", usahaId)
+    .eq("transaksi_keuangan_id", id)
+    .maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("Transaksi keuangan tidak ditemukan dalam Usaha aktif.");
-  return data as FinanceTransaction;
+
+  const transaction = data as FinanceTransaction;
+  if (transaction.jenis !== "transfer") return transaction;
+
+  const { data: transferRow, error: transferError } = await supabase
+    .from("transfer_akun_keuangan")
+    .select("transfer_akun_keuangan_id,dari_akun_keuangan_id,ke_akun_keuangan_id,amount,mata_uang,dipindahkan_at,catatan,status")
+    .eq("usaha_id", usahaId)
+    .eq("transaksi_keuangan_id", id)
+    .maybeSingle();
+  if (transferError) throw transferError;
+  if (!transferRow) return { ...transaction, transfer: null };
+
+  const accountIds = [transferRow.dari_akun_keuangan_id, transferRow.ke_akun_keuangan_id];
+  const { data: accountRows, error: accountError } = await supabase
+    .from("akun_keuangan")
+    .select("akun_keuangan_id,nama_akun")
+    .eq("usaha_id", usahaId)
+    .in("akun_keuangan_id", accountIds);
+  if (accountError) throw accountError;
+
+  const accountNames = new Map((accountRows ?? []).map((row) => [
+    String(row.akun_keuangan_id),
+    String(row.nama_akun),
+  ]));
+
+  return {
+    ...transaction,
+    transfer: {
+      transfer_id: String(transferRow.transfer_akun_keuangan_id),
+      source_account_id: String(transferRow.dari_akun_keuangan_id),
+      source_account_name: accountNames.get(String(transferRow.dari_akun_keuangan_id)) ?? "Akun sumber",
+      target_account_id: String(transferRow.ke_akun_keuangan_id),
+      target_account_name: accountNames.get(String(transferRow.ke_akun_keuangan_id)) ?? "Akun tujuan",
+      amount: Number(transferRow.amount),
+      currency_code: String(transferRow.mata_uang),
+      transferred_at: String(transferRow.dipindahkan_at),
+      note: transferRow.catatan ? String(transferRow.catatan) : null,
+      status: String(transferRow.status),
+    },
+  };
 }
 
 export async function getPayment(usahaId: string, id: string) {
@@ -363,8 +408,8 @@ export async function getFinanceAccountDetail(
 ): Promise<{ account: FinanceAccount; movements: FinanceAccountMovement[] }> {
   const summary = await getFinanceAccountSummary(usahaId);
   const account = summary.accounts.find((item) => item.akun_keuangan_id === akunKeuanganId);
-  if (!account || account.fungsi_akun !== "operasional") {
-    throw new Error("Akun operasional tidak ditemukan dalam Usaha aktif.");
+  if (!account || !["operasional", "investor", "pengelola"].includes(account.fungsi_akun ?? "")) {
+    throw new Error("Akun uang tidak ditemukan dalam Usaha aktif.");
   }
 
   const { data: movementRows, error: movementError } = await supabase
@@ -378,7 +423,7 @@ export async function getFinanceAccountDetail(
 
   const movements = (movementRows ?? []) as FinanceAccountMovement[];
   const transactionIds = Array.from(new Set(movements.map((movement) => movement.transaksi_keuangan_id)));
-  const [transactionsResult, paymentsResult, salePaymentsResult, expensesResult] = await Promise.all([
+  const [transactionsResult, paymentsResult, salePaymentsResult, expensesResult, transfersResult] = await Promise.all([
     transactionIds.length
       ? supabase.from("transaksi_keuangan")
         .select("transaksi_keuangan_id,nomor_transaksi,jenis,status")
@@ -403,11 +448,18 @@ export async function getFinanceAccountDetail(
         .eq("usaha_id", usahaId)
         .in("transaksi_keuangan_id", transactionIds)
       : Promise.resolve({ data: [], error: null }),
+    transactionIds.length
+      ? supabase.from("transfer_akun_keuangan")
+        .select("transfer_akun_keuangan_id,transaksi_keuangan_id,dari_akun_keuangan_id,ke_akun_keuangan_id,catatan,status")
+        .eq("usaha_id", usahaId)
+        .in("transaksi_keuangan_id", transactionIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
   if (transactionsResult.error) throw transactionsResult.error;
   if (paymentsResult.error) throw paymentsResult.error;
   if (salePaymentsResult.error) throw salePaymentsResult.error;
   if (expensesResult.error) throw expensesResult.error;
+  if (transfersResult.error) throw transfersResult.error;
 
   const transactionMap = new Map((transactionsResult.data ?? []).map((row) => [String(row.transaksi_keuangan_id), row]));
   const paymentRows = (paymentsResult.data ?? []) as Array<Record<string, unknown>>;
@@ -422,6 +474,9 @@ export async function getFinanceAccountDetail(
   const saleMap = new Map((salesResult.data ?? []).map((row) => [String(row.penjualan_id),String(row.nomor_penjualan)]));
   const expenseRows = (expensesResult.data ?? []) as Array<Record<string, unknown>>;
   const expenseMap = new Map(expenseRows.map((row) => [String(row.transaksi_keuangan_id), row]));
+  const transferRows = (transfersResult.data ?? []) as Array<Record<string, unknown>>;
+  const transferMap = new Map(transferRows.map((row) => [String(row.transaksi_keuangan_id), row]));
+  const accountNameMap = new Map(summary.accounts.map((item) => [item.akun_keuangan_id, item.nama_akun]));
 
   const rentalIds = Array.from(new Set(paymentRows.map((row) => row.penyewaan_id).filter((id): id is string => typeof id === "string")));
   const rentalsResult = rentalIds.length
@@ -437,8 +492,17 @@ export async function getFinanceAccountDetail(
       const payment = paymentMap.get(movement.transaksi_keuangan_id);
       const salePayment = salePaymentMap.get(movement.transaksi_keuangan_id);
       const expense = expenseMap.get(movement.transaksi_keuangan_id);
+      const transfer = transferMap.get(movement.transaksi_keuangan_id);
+      const transferFromId = transfer ? String(transfer.dari_akun_keuangan_id) : null;
+      const transferToId = transfer ? String(transfer.ke_akun_keuangan_id) : null;
       return {
         ...movement,
+        transfer_id: transfer ? String(transfer.transfer_akun_keuangan_id) : null,
+        transfer_from_account_id: transferFromId,
+        transfer_to_account_id: transferToId,
+        transfer_from_account_name: transferFromId ? accountNameMap.get(transferFromId) ?? "Akun sumber" : null,
+        transfer_to_account_name: transferToId ? accountNameMap.get(transferToId) ?? "Akun tujuan" : null,
+        transfer_note: transfer?.catatan ? String(transfer.catatan) : null,
         transaksi_nomor: transaction ? String(transaction.nomor_transaksi) : null,
         transaksi_jenis: transaction ? String(transaction.jenis) : null,
         transaksi_status: transaction ? String(transaction.status) : null,
@@ -940,4 +1004,74 @@ export async function listRentalConsequenceReviews(
     .order("created_at", { ascending: false });
   if (error) throw error;
   return (data ?? []) as import("./types").RentalConsequenceReview[];
+}
+
+export async function getOperationalCashPolicy(usahaId: string): Promise<import("./types").OperationalCashPolicy> {
+  const { data, error } = await supabase.rpc("get_operational_cash_policy", {
+    p_usaha_id: usahaId,
+  });
+  return assertFinanceRpcResult(
+    data as import("./types").OperationalCashPolicy | null,
+    error,
+    "Pembacaan kebijakan kas operasional",
+  );
+}
+
+export async function setOperationalCashReserve(input: {
+  usahaId: string;
+  reserveAmount: number;
+  idempotencyKey: string;
+  requestId: string;
+}) {
+  if (!Number.isFinite(input.reserveAmount) || input.reserveAmount < 0 || input.reserveAmount > 999999999999.99) {
+    throw new Error("Saldo minimum harus berupa angka nol atau lebih.");
+  }
+  if (Math.round(input.reserveAmount * 100) !== input.reserveAmount * 100) {
+    throw new Error("Saldo minimum maksimal memiliki dua angka desimal.");
+  }
+  const { data, error } = await supabase.rpc("command_set_operational_cash_reserve", {
+    p_usaha_id: input.usahaId,
+    p_reserve_amount: input.reserveAmount,
+    p_idempotency_key: input.idempotencyKey,
+    p_request_id: input.requestId,
+  });
+  return assertFinanceRpcResult(data as Record<string, unknown> | null, error, "Pengaturan saldo minimum");
+}
+
+export async function segregateStakeholderCash(input: {
+  usahaId: string;
+  sourceAccountId: string;
+  targetAccountId: string;
+  amount: number;
+  movedAt?: string;
+  note: string;
+  idempotencyKey: string;
+  requestId: string;
+}): Promise<import("./types").StakeholderCashTransferResult> {
+  if (!input.sourceAccountId || !input.targetAccountId || input.sourceAccountId === input.targetAccountId) {
+    throw new Error("Akun sumber dan tujuan transfer harus berbeda.");
+  }
+  if (!Number.isFinite(input.amount) || input.amount <= 0 || input.amount > 999999999999.99) {
+    throw new Error("Nominal transfer harus lebih dari nol.");
+  }
+  if (input.note.trim().length < 3) throw new Error("Catatan transfer minimal 3 karakter.");
+  if (!input.idempotencyKey.trim() || !input.requestId.trim()) {
+    throw new Error("Identitas permintaan transfer tidak lengkap.");
+  }
+  const { data, error } = await supabase.rpc("command_segregate_stakeholder_cash", {
+    p_usaha_id: input.usahaId,
+    p_stakeholder_type: "pengelola",
+    p_source_account_id: input.sourceAccountId,
+    p_target_account_id: input.targetAccountId,
+    p_amount: input.amount,
+    p_moved_at: input.movedAt ?? new Date().toISOString(),
+    p_catatan: input.note.trim(),
+    p_idempotency_key: input.idempotencyKey,
+    p_request_id: input.requestId,
+  });
+  return assertFinanceRpcResult(
+    data as import("./types").StakeholderCashTransferResult | null,
+    error,
+    "Transfer pribadi Pengelola",
+  );
 }

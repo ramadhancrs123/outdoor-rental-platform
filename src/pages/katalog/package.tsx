@@ -681,7 +681,7 @@ export function CatalogPackagePage() {
           ? createdTariff.tarif_sewa_id
           : null;
         if (!effectiveTariffId) {
-          throw new Error("Tarif paket dibuat tetapi ID tarif tidak dikembalikan server. Muat ulang sebelum mengatur promo.");
+          throw new Error("Tarif paket belum siap digunakan untuk promo. Muat ulang halaman sebelum melanjutkan.");
         }
       }
 
@@ -1016,7 +1016,7 @@ export function CatalogPackagePage() {
         <section className="border-b px-4 py-4">
           <div className="mb-3">
             <p className="text-sm font-semibold">Harga Paket</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">Tentukan nominal dan periode tarif paket dengan jelas.</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Atur harga sewa dan periode paket.</p>
           </div>
 
           <div className="grid gap-3">
@@ -1084,7 +1084,7 @@ export function CatalogPackagePage() {
           >
             <div>
               <p className="text-sm font-semibold">Informasi Tambahan</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">Deskripsi, label, dan pengaturan lanjutan</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">Deskripsi, promo, dan tampilan publik.</p>
             </div>
             <ChevronDown className={advancedOpen ? "size-4 rotate-180 text-muted-foreground transition-transform" : "size-4 text-muted-foreground transition-transform"} />
           </button>
@@ -1114,7 +1114,7 @@ export function CatalogPackagePage() {
                 <div className="mt-3 flex items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-medium">Aktifkan harga promo</p>
-                    <p className="text-[11px] text-muted-foreground">Harga ini digunakan untuk transaksi paket; tarif normal tetap tersimpan.</p>
+                    <p className="text-[11px] text-muted-foreground">Harga promo berlaku untuk transaksi baru. Harga normal tetap tersimpan.</p>
                   </div>
                   <Switch checked={promo} onCheckedChange={setPromo} />
                 </div>
@@ -1149,7 +1149,7 @@ export function CatalogPackagePage() {
 
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium">Slug</p>
+                  <p className="text-sm font-medium">Nama tautan</p>
                   <p className="truncate text-[11px] text-muted-foreground">{pkg?.slug ?? slugify(name)}</p>
                 </div>
               </div>

@@ -12,7 +12,11 @@ function dateTime(value:string,timezone:string) {
   return new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:timezone}).format(new Date(value));
 }
 
-export function buildSaleReceiptThermalHtml(receipt:SaleReceiptData, qrDataUrl?: string | null) {
+export function buildSaleReceiptThermalHtml(
+  receipt: SaleReceiptData,
+  qrDataUrl?: string | null,
+  logoDataUrl = "/logo-thermal.png",
+) {
   const renderLine=(line:{nama:string;rincian:string|null;jumlah:number;subtotal:number;unit_price?:number})=>`
     <article class="item">
       <div class="top"><strong>${escapeHtml(line.nama)}</strong><b>${escapeHtml(money(line.subtotal,receipt.currency_code))}</b></div>
@@ -39,27 +43,28 @@ export function buildSaleReceiptThermalHtml(receipt:SaleReceiptData, qrDataUrl?:
   <style>
   @page{size:58mm auto;margin:0}
   *{box-sizing:border-box}
-  html,body{margin:0;padding:0;background:#fff;color:#111827;font-family:Arial,Helvetica,sans-serif}
+  body,body *{color:#000!important}
+  html,body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif}
   body{width:58mm}
-  main{width:52mm;margin:0 auto;padding:3.5mm 0 5mm}
-  .center{text-align:center}.brand{font-size:10pt;font-weight:900;letter-spacing:.04em}
-  .muted{font-size:6.8pt;line-height:1.35;color:#4b5563;margin-top:1mm}
-  .rule{border-top:.35mm solid #111827;margin:3mm 0}
-  .dash{border-top:.2mm dashed #6b7280;margin:2.5mm 0}
+  .receipt{width:52mm;margin:0 auto;padding:3.5mm 0 5mm}
+  .center{text-align:center}.brand-logo{display:block;width:12mm;height:12mm;object-fit:contain;margin:0 auto 1.2mm}.brand{font-size:10pt;font-weight:900;letter-spacing:.04em}
+  .muted{font-size:6.8pt;line-height:1.35;color:#000;margin-top:1mm}
+  .rule{border-top:.35mm solid #000;margin:3mm 0}
+  .dash{border-top:.2mm dashed #000;margin:2.5mm 0}
   .title{font-size:9pt;font-weight:800;letter-spacing:.08em}
   .number{font-size:10pt;font-weight:900;margin-top:1mm}
   .section{font-size:7pt;font-weight:900;letter-spacing:.1em;margin:3mm 0 1.5mm}
   .row{display:flex;justify-content:space-between;gap:3mm;font-size:7pt;line-height:1.4;margin:1mm 0}
-  .row span,.subtotal span{color:#6b7280}.row b{text-align:right}
+  .row span,.subtotal span{color:#000}.row b{text-align:right}
   .item{margin:2.5mm 0}.top{display:flex;justify-content:space-between;gap:2mm;font-size:7.2pt;line-height:1.3}
-  .top strong{max-width:34mm}.top b{white-space:nowrap}.variant,.meta{font-size:6.6pt;color:#6b7280;margin-top:.8mm;line-height:1.25}
+  .top strong{max-width:34mm}.top b{white-space:nowrap}.variant,.meta{font-size:6.6pt;color:#000;margin-top:.8mm;line-height:1.25}
   .subtotal{display:flex;justify-content:space-between;gap:2mm;font-size:7pt;margin:2mm 0 1mm}
-  .total{border-top:.35mm solid #111827;border-bottom:.35mm solid #111827;padding:2.5mm 0;margin-top:3mm}
+  .total{border-top:.35mm solid #000;border-bottom:.35mm solid #000;padding:2.5mm 0;margin-top:3mm}
   .total .row{font-size:8pt;font-weight:900}.total .row b{font-size:10pt}
   .footer{margin-top:4mm;text-align:center;font-size:7pt;font-weight:800;letter-spacing:.04em}
   .qr{display:flex;flex-direction:column;align-items:center;gap:1mm;margin:2.5mm 0}.qr img{width:25mm;height:25mm;image-rendering:pixelated}.qr span{font-size:6pt;font-weight:700;letter-spacing:.04em}
-  </style></head><body><main>
-    <header class="center"><div class="brand">${escapeHtml(receipt.usaha_nama)}</div>
+  </style></head><body><main class="receipt">
+    <header class="center"><img class="brand-logo" src="${escapeHtml(logoDataUrl)}" alt="Logo Akasha Outdoor"/><div class="brand">${escapeHtml(receipt.usaha_nama)}</div>
     ${receipt.usaha_alamat?'<div class="muted">'+escapeHtml(receipt.usaha_alamat)+'</div>':""}
     ${contact?'<div class="muted">'+escapeHtml(contact)+'</div>':""}</header>
     <div class="rule"></div>

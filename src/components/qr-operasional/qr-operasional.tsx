@@ -564,7 +564,7 @@ function getReceiptAndroidBridge() {
 }
 
 async function loadReceiptLogoDataUrl() {
-  const assetPath = `${import.meta.env.BASE_URL}logo.webp`;
+  const assetPath = `${import.meta.env.BASE_URL}logo-thermal.png`;
   const response = await fetch(assetPath, { cache: "force-cache" });
   if (!response.ok) throw new Error("Logo Akasha Outdoor tidak dapat dimuat.");
   const blob = await response.blob();
