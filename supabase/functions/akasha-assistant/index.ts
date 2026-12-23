@@ -1,4 +1,6 @@
-import { buildAssistantSystemPrompt, assistantOutputTokenBudget, inferRequiredDomainTool, resolveAssistantDetailLevel, type AssistantDetailLevel, type RequiredDomainTool } from "./assistant-policy.ts";
+import { buildAssistantSystemPrompt, assistantOutputTokenBudget, inferRequiredDomainTool, normalizeAdminFacingAnswer, resolveAssistantDetailLevel, selectAssistantToolNames, type AssistantDetailLevel, type RequiredDomainTool } from "./assistant-policy.ts";
+import { OPERATIONAL_TOOL_DEFINITIONS, executeOperationalTool, isOperationalTool } from "./operational-tools.ts";
+import { MODULE_TOOL_DEFINITIONS, executeModuleTool, isModuleTool } from "./module-tools.ts";
 import {
   isConversationMode,
   isObject,
@@ -17,8 +19,8 @@ import {
 } from "./contracts.ts";
 
 type JsonObject = Record<string, unknown>;
-type AdminContext = { authUserId: string; adminId: string; usahaId: string; usahaName: string; timezone: string; defaultToleranceHours: number | null; accessToken: string };
-type DomainReadResource = "barang" | "varian_barang" | "unit_barang" | "lokasi" | "v_admin_unit_history";
+type AdminContext = { authUserId: string; adminId: string; usahaId: string; usahaName: string; timezone: string; defaultToleranceHours: number | null; accessToken: string; requestId: string; conversationId: string | null; assistantActionResults: JsonObject[] };
+type DomainReadResource = "barang" | "varian_barang" | "unit_barang" | "lokasi" | "v_admin_unit_history" | "penyewaan" | "detail_pengembalian" | "pemeriksaan" | "temuan_pemeriksaan" | "perawatan" | "pemberitahuan" | "riwayat_unit" | "kategori_barang" | "paket_sewa" | "komponen_paket" | "tarif_sewa" | "penyewa" | "pemasok" | "pembelian" | "detail_pembelian" | "penerimaan_pembelian" | "detail_penerimaan_pembelian" | "penjualan" | "reservasi" | "permintaan_sewa" | "promosi_katalog" | "promosi_paket_sewa" | "program_loyalitas" | "kebijakan_diskon_checkout" | "akun_keuangan" | "testimoni";
 type DomainRpcName =
   | "admin_get_akasha_smart_booking_summary"
   | "admin_list_akasha_smart_bookings"
@@ -27,7 +29,27 @@ type DomainRpcName =
   | "akasha_assistant_predict_booking_availability"
   | "akasha_assistant_inventory_overview"
   | "akasha_assistant_procurement_evidence"
-  | "inventory_product_overview";
+  | "inventory_product_overview"
+  | "get_operational_rental_workspace"
+  | "get_operational_return_workspace"
+  | "admin_get_akasha_smart_booking"
+  | "admin_get_akasha_smart_booking_calendar"
+  | "finance_account_summary"
+  | "finance_dashboard_analytics"
+  | "finance_transaction_page"
+  | "finance_payment_page"
+  | "finance_expense_page"
+  | "get_operational_cash_policy"
+  | "finance_summary"
+  | "finance_expense_analysis"
+  | "finance_recorded_income_by_product"
+  | "finance_recorded_income_by_unit"
+  | "finance_retail_analysis"
+  | "finance_reconciliation"
+  | "akasha_assistant_spreadsheet_sync_status"
+  | "akasha_assistant_create_action_proposal"
+  | "admin_create_akasha_smart_booking_from_assistant"
+  | "admin_update_akasha_smart_booking_items_from_assistant";
 type RpcName =
   | "akasha_assistant_get_settings"
   | "akasha_assistant_set_settings"
@@ -35,7 +57,8 @@ type RpcName =
   | "akasha_assistant_list_conversations"
   | "akasha_assistant_list_messages"
   | "akasha_assistant_save_message"
-  | "akasha_assistant_record_usage";
+  | "akasha_assistant_record_usage"
+  | "akasha_assistant_delete_conversation";
 
 type ProviderConfig = { apiKey: string | null; configured: boolean };
 
@@ -386,6 +409,9 @@ async function authenticateAdmin(request: Request, usahaId: string): Promise<Adm
     timezone,
     defaultToleranceHours: Number.isFinite(defaultTolerance) ? defaultTolerance : null,
     accessToken: match[1],
+    requestId: crypto.randomUUID(),
+    conversationId: null,
+    assistantActionResults: [],
   };
 }
 
@@ -680,7 +706,9 @@ const TOOL_DEFINITIONS = [
   },
 ] as const;
 
-const GEMINI_TOOL_DECLARATIONS = TOOL_DEFINITIONS.map((tool) => ({
+const ALL_TOOL_DEFINITIONS = [...TOOL_DEFINITIONS, ...OPERATIONAL_TOOL_DEFINITIONS, ...MODULE_TOOL_DEFINITIONS] as const;
+
+const GEMINI_TOOL_DECLARATIONS = ALL_TOOL_DEFINITIONS.map((tool) => ({
   name: tool.name,
   description: tool.description,
   parameters: {
@@ -695,7 +723,7 @@ const GEMINI_TOOL_DECLARATIONS = TOOL_DEFINITIONS.map((tool) => ({
   },
 }));
 
-const OPENROUTER_TOOLS = TOOL_DEFINITIONS.map((tool) => ({
+const OPENROUTER_TOOLS = ALL_TOOL_DEFINITIONS.map((tool) => ({
   type: "function",
   function: {
     name: tool.name,
@@ -804,7 +832,7 @@ function compactBookingList(raw: unknown): JsonObject {
       workflow_status: text(row.workflow_status, 48),
       requested_pickup_date: validDateOnly(row.requested_pickup_date) ? row.requested_pickup_date : null,
       requested_return_date: validDateOnly(row.requested_return_date) ? row.requested_return_date : null,
-      quote_total: typeof row.quote_total === "number" || typeof row.quote_total === "string" ? row.quote_total : null,
+      quote_snapshot_total: typeof row.quote_total === "number" || typeof row.quote_total === "string" ? row.quote_total : null,
       currency_code: text(row.currency_code, 8) || "IDR",
       line_count: Number.isSafeInteger(row.line_count) ? row.line_count : null,
       line_summary: rawLines.filter(isObject).slice(0, 6).map((line) => ({
@@ -1460,6 +1488,101 @@ async function executeAssistantTool(
     };
   }
 
+  if (isOperationalTool(name)) {
+    const allowedOperationalResources = new Set<DomainReadResource>([
+      "barang", "varian_barang", "unit_barang", "lokasi", "riwayat_unit", "tarif_sewa",
+      "penyewaan", "detail_pengembalian", "pemeriksaan", "temuan_pemeriksaan",
+      "perawatan", "pemberitahuan",
+    ]);
+    const allowedOperationalRpcs = new Set<DomainRpcName>([
+      "get_operational_rental_workspace",
+      "get_operational_return_workspace",
+      "admin_get_akasha_smart_booking",
+      "admin_get_akasha_smart_booking_calendar",
+      "admin_get_akasha_smart_booking_summary",
+      "admin_list_akasha_smart_bookings",
+      "akasha_assistant_inventory_overview",
+    ]);
+    return await executeOperationalTool({
+      name,
+      args,
+      context: {
+        usahaId: context.usahaId,
+        adminId: context.adminId,
+        timezone: context.timezone,
+      },
+      readTable: async (resource, params) => {
+        if (!allowedOperationalResources.has(resource as DomainReadResource)) {
+          throw new HttpError(400, "TOOL_NOT_ALLOWED");
+        }
+        return await callUserSelect<JsonObject>(env, context, resource as DomainReadResource, params);
+      },
+      readRpc: async (rpcName, rpcArgs) => {
+        if (!allowedOperationalRpcs.has(rpcName as DomainRpcName)) {
+          throw new HttpError(400, "TOOL_NOT_ALLOWED");
+        }
+        return await callUserRpc(env, context, rpcName as DomainRpcName, rpcArgs);
+      },
+    });
+  }
+
+  if (isModuleTool(name)) {
+    const allowedModuleResources = new Set<DomainReadResource>([
+      "barang", "varian_barang", "kategori_barang", "paket_sewa", "komponen_paket",
+      "tarif_sewa", "penyewa", "pemasok", "pembelian", "detail_pembelian",
+      "penerimaan_pembelian", "detail_penerimaan_pembelian", "penjualan", "reservasi",
+      "permintaan_sewa", "promosi_katalog", "promosi_paket_sewa", "program_loyalitas",
+      "kebijakan_diskon_checkout", "akun_keuangan", "testimoni",
+    ]);
+    const allowedModuleRpcs = new Set<DomainRpcName>([
+      "finance_account_summary",
+      "finance_dashboard_analytics",
+      "finance_transaction_page",
+      "finance_payment_page",
+      "finance_expense_page",
+      "get_operational_cash_policy",
+      "finance_summary",
+      "finance_expense_analysis",
+      "finance_recorded_income_by_product",
+      "finance_recorded_income_by_unit",
+      "finance_retail_analysis",
+      "finance_reconciliation",
+      "akasha_assistant_inventory_overview",
+      "admin_get_akasha_smart_booking_summary",
+      "admin_list_akasha_smart_bookings",
+      "admin_get_akasha_smart_booking",
+      "admin_get_akasha_smart_booking_availability",
+      "admin_create_akasha_smart_booking_from_assistant",
+      "admin_update_akasha_smart_booking_items_from_assistant",
+      "akasha_assistant_spreadsheet_sync_status",
+      "akasha_assistant_create_action_proposal",
+    ]);
+    return await executeModuleTool({
+      name,
+      args,
+      context: {
+        authUserId: context.authUserId,
+        adminId: context.adminId,
+        usahaId: context.usahaId,
+        timezone: context.timezone,
+        requestId: context.requestId,
+        conversationId: context.conversationId,
+      },
+      readTable: async (resource, params) => {
+        if (!allowedModuleResources.has(resource as DomainReadResource)) {
+          throw new HttpError(400, "TOOL_NOT_ALLOWED");
+        }
+        return await callUserSelect<JsonObject>(env, context, resource as DomainReadResource, params);
+      },
+      readRpc: async (rpcName, rpcArgs) => {
+        if (!allowedModuleRpcs.has(rpcName as DomainRpcName)) {
+          throw new HttpError(400, "TOOL_NOT_ALLOWED");
+        }
+        return await callUserRpc(env, context, rpcName as DomainRpcName, rpcArgs);
+      },
+    });
+  }
+
   throw new HttpError(400, "TOOL_NOT_ALLOWED");
 }
 
@@ -1494,15 +1617,48 @@ function boundedHistory(raw: unknown): ChatMessage[] {
   return selected.reverse();
 }
 
+function redactProviderSecrets(value: unknown, depth = 0): unknown {
+  if (depth > 10) return null;
+  if (Array.isArray(value)) return value.slice(0, 100).map((item) => redactProviderSecrets(item, depth + 1));
+  if (!isObject(value)) return value;
+  const blocked = /^(access_code|portal_link_token|customer_access_token|session_token|credential_secret)$/i;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !blocked.test(key))
+    .map(([key, item]) => [key, redactProviderSecrets(item, depth + 1)]));
+}
+
 async function runToolSafely(
   env: { url: string; serviceKey: string },
   context: AdminContext,
   call: NormalizedToolCall,
+  allowedTools: ReadonlySet<string>,
 ): Promise<unknown> {
+  if (!allowedTools.has(call.name)) {
+    console.warn("Akasha Assistant blocked a tool outside the selected request toolset", call.name);
+    return { error: "TOOL_NOT_IN_CURRENT_TOOLSET", message: publicMessage("TOOL_NOT_IN_CURRENT_TOOLSET") };
+  }
   try {
-    return boundedToolResult(await executeAssistantTool(env, context, call.name, call.arguments));
+    const executed=await executeAssistantTool(env, context, call.name, call.arguments);
+    if(isObject(executed)&&isObject(executed.__assistant_client_action)){
+      const action=executed.__assistant_client_action;
+      if(action.type==="smart_booking_credentials"&&isUuid(action.smart_booking_id)&&
+        typeof action.reference_code==="string"&&/^AK[A-HJ-NP-Z2-9]{6}$/.test(action.reference_code)&&
+        typeof action.access_code==="string"&&/^[A-HJ-NP-Z2-9]{8}$/.test(action.access_code)&&
+        typeof action.portal_link_token==="string"&&/^[0-9a-f]{64}$/i.test(action.portal_link_token)&&
+        context.assistantActionResults.length<MAX_TOOL_CALLS_PER_TURN){
+        context.assistantActionResults.push({
+          type:"smart_booking_credentials",smart_booking_id:action.smart_booking_id,
+          reference_code:action.reference_code,access_code:action.access_code,
+          portal_link_token:action.portal_link_token,
+          expires_at:typeof action.expires_at==="string"?action.expires_at:null,
+        });
+      }
+      // Critical security boundary: only model_result is passed to Gemini/OpenRouter.
+      return boundedToolResult(redactProviderSecrets(executed.model_result ?? { status: "created" }));
+    }
+    return boundedToolResult(redactProviderSecrets(executed));
   } catch (error) {
-    const code = error instanceof HttpError ? error.code : "TOOL_EXECUTION_FAILED";
+    const code = error instanceof HttpError ? error.code : error instanceof Error && /^[A-Z0-9_]+$/.test(error.message) ? error.message : "TOOL_EXECUTION_FAILED";
     console.error("Akasha Assistant domain tool failed", call.name, code);
     return { error: code, message: publicMessage(code) };
   }
@@ -1527,6 +1683,10 @@ async function generateGemini(
   }));
   const aggregate = createUsageAggregate();
   let toolCallCount = 0;
+  const toolContext = history.filter((item) => item.role === "user").slice(-5).map((item) => item.content).join("\n");
+  const selectedToolNames = selectAssistantToolNames(toolContext, mode, requiredTool);
+  const allowedToolNames = requiredTool ? new Set<string>([requiredTool]) : selectedToolNames;
+  const selectedGeminiTools = GEMINI_TOOL_DECLARATIONS.filter((tool) => selectedToolNames.has(tool.name));
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const requiresToolNow = Boolean(requiredTool && round === 0);
@@ -1549,7 +1709,7 @@ async function generateGemini(
             : {
               tools: [{ functionDeclarations: requiredTool
                 ? GEMINI_TOOL_DECLARATIONS.filter((tool) => tool.name === requiredTool)
-                : GEMINI_TOOL_DECLARATIONS }],
+                : selectedGeminiTools }],
               toolConfig: { functionCallingConfig: { mode: requiredTool ? "ANY" : "AUTO" } },
             }),
           // Gemini 3.x ignores or rejects custom sampling parameters such as temperature.
@@ -1588,7 +1748,7 @@ async function generateGemini(
     contents.push(normalized.geminiTurn);
     const responseParts: JsonObject[] = [];
     for (const call of normalized.toolCalls) {
-      const result = await runToolSafely(env, context, call);
+      const result = await runToolSafely(env, context, call, allowedToolNames);
       const functionResponse: JsonObject = { id: call.id, name: call.name, response: { result } };
       responseParts.push({ functionResponse });
       toolCallCount += 1;
@@ -1623,6 +1783,10 @@ async function generateOpenRouter(
   const aggregate = createUsageAggregate();
   let effectiveModel = model;
   let toolCallCount = 0;
+  const toolContext = history.filter((item) => item.role === "user").slice(-5).map((item) => item.content).join("\n");
+  const selectedToolNames = selectAssistantToolNames(toolContext, mode, requiredTool);
+  const allowedToolNames = requiredTool ? new Set<string>([requiredTool]) : selectedToolNames;
+  const selectedOpenRouterTools = OPENROUTER_TOOLS.filter((tool) => selectedToolNames.has(tool.function.name));
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const requiresToolNow = Boolean(requiredTool && round === 0);
@@ -1642,7 +1806,7 @@ async function generateOpenRouter(
             : {
               tools: requiredTool
                 ? OPENROUTER_TOOLS.filter((tool) => tool.function.name === requiredTool)
-                : OPENROUTER_TOOLS,
+                : selectedOpenRouterTools,
               tool_choice: requiredTool ? "required" : "auto",
             }),
           // Explicitly enable reasoning for models that expose it; exact reasoning state is replayed below.
@@ -1702,7 +1866,7 @@ async function generateOpenRouter(
     for (let index = 0; index < normalized.toolCalls.length; index += 1) {
       const call = normalized.toolCalls[index];
       const providerCall = providerCalls[index];
-      const result = await runToolSafely(env, context, call);
+      const result = await runToolSafely(env, context, call, allowedToolNames);
       messages.push({
         role: "tool",
         tool_call_id: providerCall.id,
@@ -1727,9 +1891,10 @@ async function generate(
 ): Promise<ProviderResult> {
   const config = getProviderConfig(provider);
   if (!config.apiKey) throw new HttpError(503, "PROVIDER_NOT_CONFIGURED");
-  return provider === "gemini"
+  const result = provider === "gemini"
     ? await generateGemini(config.apiKey, model, history, env, context, mode, detail, requiredTool)
     : await generateOpenRouter(config.apiKey, model, history, env, context, mode, detail, requiredTool);
+  return { ...result, text: normalizeAdminFacingAnswer(result.text) };
 }
 
 function publicMessage(code: string): string {
@@ -1761,6 +1926,7 @@ function publicMessage(code: string): string {
     ASSISTANT_DOMAIN_RECORD_NOT_FOUND: "Data yang diminta tidak ditemukan.",
     TOOL_ARGUMENTS_INVALID: "Parameter pencarian data operasional tidak valid.",
     TOOL_NOT_ALLOWED: "Permintaan tool tidak diizinkan.",
+    TOOL_NOT_IN_CURRENT_TOOLSET: "Tool tersebut tidak tersedia untuk konteks permintaan ini.",
     TOOL_ITERATION_LIMIT: "Permintaan memerlukan terlalu banyak langkah data. Persempit pertanyaan lalu coba kembali.",
     REQUIRED_DATA_TOOL_NOT_CALLED: "Model tidak menjalankan pemeriksaan database yang diwajibkan. Permintaan dihentikan agar tidak memberi jawaban tanpa bukti; coba kembali atau pilih model lain.",
     ASSISTANT_DETAIL_LEVEL_INVALID: "Tingkat detail jawaban tidak dikenali.",
@@ -1908,6 +2074,19 @@ async function handleAction(request: Request, body: JsonObject): Promise<{ body:
     return { status: 200, body: { conversations } };
   }
 
+  if (action === "conversation.delete") {
+    if (!isUuid(body.conversation_id)) throw new HttpError(400, "CONVERSATION_ID_INVALID");
+    const result = await callRpc<JsonObject>(env, "akasha_assistant_delete_conversation", {
+      p_auth_user_id: context.authUserId,
+      p_usaha_id: context.usahaId,
+      p_conversation_id: body.conversation_id,
+    });
+    if (result.deleted !== true || result.conversation_id !== body.conversation_id) {
+      throw new HttpError(503, "ASSISTANT_CONVERSATION_DELETE_UNVERIFIED");
+    }
+    return { status: 200, body: { deleted: true, conversation_id: body.conversation_id } };
+  }
+
   if (action === "conversation.create") {
     if (body.mode !== undefined && body.mode !== null && !isConversationMode(body.mode)) {
       throw new HttpError(400, "CONVERSATION_MODE_INVALID");
@@ -1968,8 +2147,9 @@ async function handleAction(request: Request, body: JsonObject): Promise<{ body:
     });
     const conversationId = opened.conversation_id;
     if (!isUuid(conversationId)) throw new HttpError(503, "CONVERSATION_CREATE_FAILED");
+    context.conversationId = conversationId;
 
-    const requestId = crypto.randomUUID();
+    const requestId = context.requestId;
     await callRpc(env, "akasha_assistant_save_message", {
       p_auth_user_id: context.authUserId,
       p_usaha_id: context.usahaId,
@@ -2040,6 +2220,9 @@ async function handleAction(request: Request, body: JsonObject): Promise<{ body:
             latency_ms: latencyMs,
             tool_call_count: completion.toolCallCount,
           },
+          // Private one-time credentials are returned only to the authenticated admin client.
+          // They are never persisted in conversation messages or included in provider tool results.
+          admin_action_results: context.assistantActionResults,
         },
       };
     } catch (error) {
@@ -2060,6 +2243,25 @@ async function handleAction(request: Request, body: JsonObject): Promise<{ body:
         toolCallCount: 0,
       });
       console.error("Akasha Assistant generation failed", code);
+      if(context.assistantActionResults.length>0){
+        const safeAnswer="Smart Booking berhasil dicatat. Provider AI gagal menyelesaikan ringkasan akhir, tetapi hasil booking dan akses customer sudah tersedia pada detail Smart Booking. Kode dan tautan login hanya ditampilkan di halaman admin.";
+        try{
+          await callRpc(env,"akasha_assistant_save_message",{
+            p_auth_user_id:context.authUserId,p_usaha_id:context.usahaId,
+            p_conversation_id:conversationId,p_request_id:requestId,
+            p_role:"assistant",p_content:safeAnswer,p_provider:provider,p_model_id:model,
+          });
+        }catch{/* Booking credentials still return through the authenticated side channel. */}
+        return{
+          status:200,
+          body:{
+            conversation_id:conversationId,request_id:requestId,answer:safeAnswer,
+            provider,model,detail_level:detailLevel,
+            usage:{input_tokens:null,output_tokens:null,total_tokens:null,reported_cost:null,cost_currency:null,latency_ms:latencyMs,tool_call_count:context.assistantActionResults.length},
+            admin_action_results:context.assistantActionResults,
+          },
+        };
+      }
       throw error instanceof HttpError ? error : new HttpError(502, code);
     }
   }

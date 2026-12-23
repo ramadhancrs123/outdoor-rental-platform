@@ -27,6 +27,25 @@ describe("Akasha Assistant service", () => {
     });
   });
 
+  it("deletes a conversation through the authenticated assistant gateway", async () => {
+    const conversationId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    invoke.mockResolvedValue({
+      data: { deleted: true, conversation_id: conversationId },
+      error: null,
+    });
+    const { assistantApi } = await import("@/features/akasha-assistant/service");
+    const result = await assistantApi.deleteConversation("usaha-id", conversationId);
+
+    expect(result).toEqual({ deleted: true, conversation_id: conversationId });
+    expect(invoke).toHaveBeenCalledWith("akasha-assistant", {
+      body: {
+        action: "conversation.delete",
+        usaha_id: "usaha-id",
+        conversation_id: conversationId,
+      },
+    });
+  });
+
   it("defaults to adaptive detail for older callers", async () => {
     invoke.mockResolvedValue({ data: { ok: true }, error: null });
     const { assistantApi } = await import("@/features/akasha-assistant/service");

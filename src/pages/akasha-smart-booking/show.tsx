@@ -39,7 +39,7 @@ import type {
   AkashaSmartBookingAvailability,
   AkashaSmartBookingChangeRequest,
 } from "@/features/akasha-smart-booking/types";
-import { createAkashaPortalLink } from "@/features/akasha-smart-booking/portal-link";
+import { createAkashaPortalLink, readAkashaSmartBookingAccess, storeAkashaSmartBookingAccess } from "@/features/akasha-smart-booking/portal-link";
 import {
   calculateSmartBookingLineEstimate,
   calculateSmartBookingTariffPeriods,
@@ -299,6 +299,18 @@ export function AkashaSmartBookingShow() {
   });
   const canReview = permissions.isSuccess && permissions.data.includes("reservation.amend");
   const canRotateAccess = permissions.isSuccess && permissions.data.includes("access_control.manage");
+
+  useEffect(() => {
+    setRotatedAccess(null);
+    if (!canRotateAccess) return;
+    const credentials = readAkashaSmartBookingAccess(id);
+    if (!credentials) return;
+    setRotatedAccess({
+      accessCode: credentials.accessCode,
+      portalLinkUrl: createAkashaPortalLink(appConfig.akashaPublicSiteUrl, credentials.portalLinkToken),
+      expiresAt: credentials.expiresAt,
+    });
+  }, [id, canRotateAccess]);
 
   const booking = useQuery({
     queryKey: ["akasha-smart-booking", "detail", current?.usahaId, id],
@@ -570,6 +582,14 @@ export function AkashaSmartBookingShow() {
       const portalLinkUrl = typeof result.portal_link_token === "string"
         ? createAkashaPortalLink(appConfig.akashaPublicSiteUrl, result.portal_link_token)
         : null;
+      if (typeof result.access_code === "string" && typeof result.portal_link_token === "string") {
+        storeAkashaSmartBookingAccess(
+          booking.data?.smart_booking_id ?? id,
+          result.access_code,
+          result.portal_link_token,
+          result.expires_at,
+        );
+      }
       setRotatedAccess({
         accessCode: result.access_code,
         portalLinkUrl,

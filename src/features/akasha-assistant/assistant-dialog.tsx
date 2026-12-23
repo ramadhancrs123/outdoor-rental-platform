@@ -1,13 +1,18 @@
+import { AssistantActionProposalsPanel } from "./action-proposals-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, ChevronDown, Database, LoaderCircle, MessageSquarePlus, PanelLeft, Send, Settings2, Sparkles, X } from "lucide-react";
+import { Link } from "react-router";
+import { paths } from "@/routes/paths";
+import { Bot, ChevronDown, Database, LoaderCircle, MessageSquarePlus, PanelLeft, Send, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { useCurrentUsaha } from "@/app/current-usaha-context";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { assistantApi, type AssistantConversation, type AssistantMessage, type AssistantMode, type AssistantModel, type AssistantProvider, type AssistantProviderStatus, type AssistantSettings, type AssistantDetailLevel } from "./service";
 import { DatabaseWorkspace } from "./database-workspace";
+import { AssistantAnswerContent } from "./answer-content";
 
 const modes: { id: AssistantMode; label: string; hint: string }[] = [
   { id: "assistant", label: "Assistant", hint: "Bantuan operasional" },
@@ -50,6 +55,8 @@ export function AkashaAssistantDialog({ open, onOpenChange }: { open: boolean; o
   const [sending, setSending] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<AssistantConversation | null>(null);
+  const [deletingConversationId, setDeletingConversationId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [modelsLoading, setModelsLoading] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -62,7 +69,7 @@ export function AkashaAssistantDialog({ open, onOpenChange }: { open: boolean; o
   useEffect(() => {
     setSettings(null); setProviderStatus(null); setModels([]); setConversations([]);
     setConversationId(null); setMessages([]); setDraft(""); setError("");
-    setSending(false); setSettingsOpen(false); setHistoryOpen(false); setWorkspaceTab("assistant");
+    setSending(false); setSettingsOpen(false); setHistoryOpen(false); setDeleteTarget(null); setDeletingConversationId(null); setWorkspaceTab("assistant");
   }, [usahaId]);
 
   const loadWorkspace = useCallback(async () => {
@@ -104,6 +111,33 @@ export function AkashaAssistantDialog({ open, onOpenChange }: { open: boolean; o
 
   const newConversation = () => { setConversationId(null); setMessages([]); setError(""); setDraft(""); setHistoryOpen(false); };
 
+  const deleteConversation = async () => {
+    const target = deleteTarget;
+    if (!target || !usahaId || deletingConversationId) return;
+    if (sending && conversationId === target.conversation_id) return;
+
+    setDeletingConversationId(target.conversation_id);
+    setError("");
+    try {
+      const result = await assistantApi.deleteConversation(usahaId, target.conversation_id);
+      if (activeUsahaIdRef.current !== usahaId) return;
+      if (!result.deleted || result.conversation_id !== target.conversation_id) {
+        throw new Error("Percakapan belum berhasil dihapus.");
+      }
+      setConversations((previous) => previous.filter((item) => item.conversation_id !== target.conversation_id));
+      if (conversationId === target.conversation_id) {
+        setConversationId(null);
+        setMessages([]);
+        setDraft("");
+      }
+      setDeleteTarget(null);
+    } catch (cause) {
+      if (activeUsahaIdRef.current === usahaId) setError(friendlyError(cause));
+    } finally {
+      if (activeUsahaIdRef.current === usahaId) setDeletingConversationId(null);
+    }
+  };
+
   const sendMessage = async () => {
     const content = draft.trim();
     if (!content || sending || !usahaId) return;
@@ -131,6 +165,7 @@ export function AkashaAssistantDialog({ open, onOpenChange }: { open: boolean; o
         created_at: new Date().toISOString(),
         detail_level: result.detail_level,
         usage: result.usage,
+        action_notices: result.action_notices,
       };
       setMessages((previous) => [...previous, assistantMessage]);
       const refreshed = await assistantApi.conversations(usahaId); setConversations(refreshed.conversations || []);
@@ -173,14 +208,26 @@ export function AkashaAssistantDialog({ open, onOpenChange }: { open: boolean; o
         <div className="flex min-h-0 flex-1">
           {workspaceTab === "assistant" && <aside className={cn("absolute inset-y-0 left-0 z-40 flex w-[min(84vw,300px)] -translate-x-full flex-col border-r bg-card transition-transform duration-200 sm:relative sm:w-[270px] sm:translate-x-0", historyOpen && "translate-x-0")}>
             <div className="flex h-[68px] items-center justify-between border-b px-4">
-              <div className="flex items-center gap-2.5"><div className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground"><Sparkles className="size-5" /></div><div><p className="text-sm font-semibold">Akasha Assistant</p><p className="text-[11px] text-muted-foreground">Workspace intelligence</p></div></div>
+              <div className="flex items-center gap-2.5"><div className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground"><Sparkles className="size-5" /></div><div><p className="text-sm font-semibold">Akasha Assistant</p><p className="text-[11px] text-muted-foreground">Asisten operasional</p></div></div>
               <Button variant="ghost" size="icon" className="size-8 sm:hidden" onClick={() => setHistoryOpen(false)} aria-label="Tutup riwayat"><X className="size-4" /></Button>
             </div>
             <div className="p-3"><Button className="h-10 w-full justify-start gap-2" onClick={newConversation}><MessageSquarePlus className="size-4" /> Percakapan baru</Button></div>
             <div className="px-4 pb-2 text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground">Terbaru</div>
             <ScrollArea className="min-h-0 flex-1 px-2">
               <div className="space-y-1 pb-3">
-                {conversations.map((conversation) => <button key={conversation.conversation_id} type="button" onClick={() => void selectConversation(conversation)} className={cn("w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted", conversationId === conversation.conversation_id && "bg-primary/10 text-primary")}><span className="block truncate text-xs font-medium">{conversation.title || "Percakapan baru"}</span><span className="mt-1 block text-[10px] text-muted-foreground">{modes.find((item) => item.id === conversation.mode)?.label || "Assistant"} · {timeLabel(conversation.updated_at)}</span></button>)}
+                {conversations.map((conversation) => <div key={conversation.conversation_id} className={cn("group flex items-center gap-1 rounded-lg pr-1 transition-colors hover:bg-muted", conversationId === conversation.conversation_id && "bg-primary/10")}>
+                  <button type="button" onClick={() => void selectConversation(conversation)} className={cn("min-w-0 flex-1 rounded-lg px-3 py-2.5 text-left transition-colors", conversationId === conversation.conversation_id && "text-primary")}>
+                    <span className="block truncate text-xs font-medium">{conversation.title || "Percakapan baru"}</span>
+                    <span className="mt-1 block truncate text-[10px] text-muted-foreground">{modes.find((item) => item.id === conversation.mode)?.label || "Assistant"} · {timeLabel(conversation.updated_at)}</span>
+                  </button>
+                  <Button type="button" variant="ghost" size="icon" title="Hapus percakapan"
+                    aria-label={`Hapus percakapan ${conversation.title || "Percakapan baru"}`}
+                    disabled={deletingConversationId !== null || (sending && conversationId === conversation.conversation_id)}
+                    onClick={() => setDeleteTarget(conversation)}
+                    className="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-30">
+                    {deletingConversationId === conversation.conversation_id ? <LoaderCircle className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                  </Button>
+                </div>)}
                 {!conversations.length && <p className="px-3 py-5 text-xs text-muted-foreground">Belum ada percakapan.</p>}
               </div>
             </ScrollArea>
@@ -197,7 +244,7 @@ export function AkashaAssistantDialog({ open, onOpenChange }: { open: boolean; o
           {workspaceTab === "assistant" && historyOpen && <button className="absolute inset-0 z-10 bg-black/40 sm:hidden" onClick={() => setHistoryOpen(false)} aria-label="Tutup panel riwayat" />}
           <section className="flex min-w-0 flex-1 flex-col bg-background">
             <header className="relative z-30 flex h-[68px] shrink-0 items-center justify-between border-b bg-background px-3 sm:px-5">
-              <div className="flex min-w-0 items-center gap-2">{workspaceTab === "assistant" && <Button variant="ghost" size="icon" className="size-9 sm:hidden" onClick={() => setHistoryOpen(true)} aria-label="Buka riwayat"><PanelLeft className="size-4" /></Button>}<div className="min-w-0"><p className="truncate text-sm font-semibold">{current?.usahaNama || "Akasha Assistant"}</p><p className="text-[10px] text-muted-foreground">{workspaceTab === "database" ? "Data langsung dari database · tanpa LLM" : selectedModel ? `${selectedProvider} · ${selectedModel}` : "Pilih model untuk memulai"}</p></div></div>
+              <div className="flex min-w-0 items-center gap-2">{workspaceTab === "assistant" && <Button variant="ghost" size="icon" className="size-9 sm:hidden" onClick={() => setHistoryOpen(true)} aria-label="Buka riwayat"><PanelLeft className="size-4" /></Button>}<div className="min-w-0"><p className="truncate text-sm font-semibold">{current?.usahaNama || "Akasha Assistant"}</p><p className="text-[10px] text-muted-foreground">{workspaceTab === "database" ? "Ringkasan data dan analisis usaha" : selectedModel ? "Siap membantu operasional" : "Atur model untuk memulai"}</p></div></div>
               <div className="flex items-center gap-1">{workspaceTab === "assistant" && <Button variant="ghost" size="icon" className="size-9" onClick={openSettings} aria-label="Pengaturan model"><Settings2 className="size-4" /></Button>}<Button variant="ghost" size="icon" className="size-9" onClick={() => onOpenChange(false)} aria-label="Tutup Akasha Assistant"><X className="size-4" /></Button></div>
             </header>
             <div className="flex shrink-0 gap-1 border-b px-3 py-2 sm:px-5" role="tablist" aria-label="Workspace Akasha Assistant">
@@ -216,7 +263,7 @@ export function AkashaAssistantDialog({ open, onOpenChange }: { open: boolean; o
                   <div className="mt-6 grid w-full max-w-xl gap-2 sm:grid-cols-2">{["Ringkas kondisi operasional hari ini", "Tinjau booking yang perlu ditindaklanjuti", "Cari barang & unit nonaktif", "Telusuri riwayat inventaris"].map((prompt) => <button key={prompt} onClick={() => setDraft(prompt)} className="rounded-xl border bg-card px-3 py-3 text-left text-xs font-medium transition-colors hover:border-primary/40 hover:bg-primary/5">{prompt}<span className="float-right text-primary">↗</span></button>)}</div>
                   {!selectedModel && <Button variant="outline" className="mt-4 h-9 gap-2" onClick={openSettings}><Settings2 className="size-4" /> Atur provider & model</Button>}
                 </div>}
-                <div className="space-y-5">{messages.map((message) => <div key={message.message_id} className={cn("flex gap-2.5", message.role === "user" && "flex-row-reverse")}><div className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg", message.role === "assistant" ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}><Bot className="size-4" /></div><div className={cn("max-w-[88%] rounded-2xl px-3.5 py-3 text-[13px] leading-relaxed sm:max-w-[82%]", message.role === "assistant" ? "rounded-tl-md border bg-card" : "rounded-tr-md bg-primary text-primary-foreground") }><p className="whitespace-pre-wrap break-words">{message.content}</p>{message.role === "assistant" && message.provider && <div className="mt-2 space-y-1 border-t border-border/70 pt-2 text-[10px] text-muted-foreground"><p>{message.provider} · {message.model_id} · detail {message.detail_level === "detailed" ? "rinci" : message.detail_level === "concise" ? "ringkas" : message.detail_level === "auto" ? "otomatis" : "tidak tercatat"}</p>{message.usage && <p>{message.usage.total_tokens !== null ? `${message.usage.input_tokens?.toLocaleString("id-ID") ?? "—"} input · ${message.usage.output_tokens?.toLocaleString("id-ID") ?? "—"} output · ${message.usage.total_tokens.toLocaleString("id-ID")} total token` : "Token tidak dilaporkan"} · {message.usage.tool_call_count} pembacaan data · {(message.usage.latency_ms / 1000).toFixed(1)} dtk</p>}</div>}</div></div>)}</div>
+                <div className="space-y-5">{messages.map((message) => <div key={message.message_id} className={cn("flex gap-2.5", message.role === "user" && "flex-row-reverse")}><div className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg", message.role === "assistant" ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}><Bot className="size-4" /></div><div className={cn("max-w-[88%] rounded-2xl px-3.5 py-3 text-[13px] leading-relaxed sm:max-w-[82%]", message.role === "assistant" ? "rounded-tl-md border bg-card" : "rounded-tr-md bg-primary text-primary-foreground") }>{message.role === "assistant" ? <AssistantAnswerContent content={message.content} /> : <p className="whitespace-pre-wrap break-words">{message.content}</p>}{message.role === "assistant" && message.action_notices?.map((notice) => <div key={notice.smart_booking_id} className="mt-3 space-y-2 rounded-xl border border-primary/25 bg-primary/[0.04] p-3"><div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground">Smart Booking berhasil dibuat</p><span className="rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">{notice.reference_code}</span></div><p className="text-[11px] leading-relaxed text-muted-foreground">{notice.credentials_available_in_detail ? "Kode akses dan tautan login pelanggan tersedia pada detail Smart Booking di bagian Akses." : "Kredensial belum tersimpan pada sesi ini. Buka detail Smart Booking untuk menerbitkan ulang kode dan tautan login."}</p><Link to={paths.reservasi + "/" + notice.smart_booking_id} className="inline-flex h-8 items-center rounded-lg border border-primary/30 bg-background px-3 text-[11px] font-semibold text-primary hover:bg-primary/5">Buka detail Smart Booking</Link></div>)}</div></div>)}</div>
                 {sending && <div className="mt-5 flex items-center gap-2 text-xs text-muted-foreground"><span className="grid size-7 place-items-center rounded-lg bg-primary/10 text-primary"><Sparkles className="size-4" /></span><span className="inline-flex items-center gap-2">Sedang menyusun jawaban <span className="flex gap-1"><i className="size-1 animate-bounce rounded-full bg-primary" /><i className="size-1 animate-bounce rounded-full bg-primary [animation-delay:120ms]" /><i className="size-1 animate-bounce rounded-full bg-primary [animation-delay:240ms]" /></span></span></div>}
                 <div ref={bottomRef} />
               </div>
@@ -232,7 +279,27 @@ export function AkashaAssistantDialog({ open, onOpenChange }: { open: boolean; o
             </>}
           </section>
         </div>
+      <AssistantActionProposalsPanel usahaId={usahaId} />
       </DialogContent>
+      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open && deletingConversationId === null) setDeleteTarget(null); }}>
+        <AlertDialogContent className="z-[101] max-w-[min(92vw,420px)]">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus percakapan?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Percakapan “{deleteTarget?.title || "Percakapan baru"}” dan seluruh pesannya akan dihapus permanen. Data penggunaan model tetap disimpan sebagai catatan biaya.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingConversationId !== null}>Batal</AlertDialogCancel>
+            <AlertDialogAction disabled={deletingConversationId !== null}
+              onClick={(event) => { event.preventDefault(); void deleteConversation(); }}
+              className="bg-destructive text-white hover:bg-destructive/90">
+              {deletingConversationId ? <LoaderCircle className="mr-2 size-4 animate-spin" /> : <Trash2 className="mr-2 size-4" />}
+              Hapus percakapan
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

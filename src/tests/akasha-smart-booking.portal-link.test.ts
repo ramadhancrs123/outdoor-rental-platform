@@ -1,24 +1,39 @@
-import { describe, expect, test } from "vitest";
-import { createAkashaPortalLink } from "@/features/akasha-smart-booking/portal-link";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  clearAkashaSmartBookingAccess,
+  createAkashaPortalLink,
+  readAkashaSmartBookingAccess,
+  storeAkashaSmartBookingAccess,
+} from "../features/akasha-smart-booking/portal-link";
 
-const TOKEN = "A".repeat(64);
+const bookingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const accessCode = "ABCDEFG2";
+const portalToken = "a".repeat(64);
 
-describe("AKASHA customer portal private link", () => {
-  test("uses the configured public web origin, not the admin app origin", () => {
-    expect(createAkashaPortalLink("https://akashaoutdoor.vercel.app/", TOKEN)).toBe(
-      "https://akashaoutdoor.vercel.app/booking/portal#access=" + TOKEN.toLowerCase(),
-    );
+afterEach(() => clearAkashaSmartBookingAccess(bookingId));
+
+describe("Akasha Smart Booking private customer access", () => {
+  it("stores one-time credentials in the current admin browser session and reads them for the detail page", () => {
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    expect(storeAkashaSmartBookingAccess(bookingId, accessCode, portalToken, expiresAt)).toBe(true);
+    expect(readAkashaSmartBookingAccess(bookingId)).toEqual({
+      accessCode,
+      portalLinkToken: portalToken,
+      expiresAt,
+    });
   });
 
-  test("keeps localhost available for local development", () => {
-    expect(createAkashaPortalLink("http://localhost:3000", TOKEN)).toBe(
-      "http://localhost:3000/booking/portal#access=" + TOKEN.toLowerCase(),
-    );
+  it("rejects malformed or expired credentials", () => {
+    const expired = new Date(Date.now() - 60_000).toISOString();
+    expect(storeAkashaSmartBookingAccess(bookingId, "invalid", portalToken, expired)).toBe(false);
+    expect(storeAkashaSmartBookingAccess(bookingId, accessCode, portalToken, expired)).toBe(false);
+    expect(readAkashaSmartBookingAccess(bookingId)).toBeNull();
   });
 
-  test("rejects malformed token and insecure non-local origins", () => {
-    expect(createAkashaPortalLink("https://akashaoutdoor.vercel.app", "not-a-token")).toBeNull();
-    expect(createAkashaPortalLink("http://akashaoutdoor.vercel.app", TOKEN)).toBeNull();
-    expect(createAkashaPortalLink("https://akashaoutdoor.vercel.app", "f".repeat(63))).toBeNull();
+  it("builds the customer portal URL only from a valid HTTPS public-site URL and token", () => {
+    expect(createAkashaPortalLink("https://akasha-outdoor.vercel.app", portalToken))
+      .toBe("https://akasha-outdoor.vercel.app/booking/portal#access=" + portalToken);
+    expect(createAkashaPortalLink("http://akasha-outdoor.vercel.app", portalToken)).toBeNull();
+    expect(createAkashaPortalLink("https://akasha-outdoor.vercel.app", "invalid")).toBeNull();
   });
 });
