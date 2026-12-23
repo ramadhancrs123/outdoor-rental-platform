@@ -20,6 +20,7 @@ import {
   inventoryEventLabel,
   inventoryStatusLabel,
   inventoryStatusVariant,
+  inventoryUnitDisplayLabel,
 } from "@/features/inventaris";
 import { paths } from "@/routes/paths";
 
@@ -31,18 +32,38 @@ export function InventoryStatusBadge({ status }: { status: string }) {
   );
 }
 
-export function UnitIdentity({ unit, compact = false }: { unit: InventoryUnit; compact?: boolean }) {
+export function UnitIdentity({
+  unit,
+  compact = false,
+  photoUrls = [],
+  showCode = true,
+  showUnitLabel = true,
+}: {
+  unit: InventoryUnit;
+  compact?: boolean;
+  photoUrls?: string[];
+  showCode?: boolean;
+  showUnitLabel?: boolean;
+}) {
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const photoUrl = photoUrls[photoIndex] ?? null;
+  const productName = unit.barang?.nama ?? "Barang tidak ditemukan";
+
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-        <Boxes className="size-5" aria-hidden="true" />
+      <div className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary/10 text-primary">
+        {photoUrl ? (
+          <img src={photoUrl} alt={"Foto " + productName} className="size-full object-cover" onError={() => setPhotoIndex((index) => index + 1)} />
+        ) : (
+          <Boxes className="size-5" aria-hidden="true" />
+        )}
       </div>
       <div className="min-w-0">
-        <p className="truncate font-semibold">{unit.kode_unit}</p>
+        <p className="truncate font-semibold">{productName}</p>
         <p className="truncate text-sm text-muted-foreground">
-          {unit.barang?.nama ?? "Barang tidak ditemukan"}
-          {unit.varian?.nama ? ` · ${unit.varian.nama}` : ""}
+          {unit.varian?.nama ?? "Tanpa varian"}{showUnitLabel ? " · " + inventoryUnitDisplayLabel(unit.kode_unit) : ""}
         </p>
+        {showCode ? <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">Kode: {unit.kode_unit}</p> : null}
         {!compact && unit.serial_number ? (
           <p className="mt-0.5 truncate text-xs text-muted-foreground">Nomor seri {unit.serial_number}</p>
         ) : null}
@@ -373,31 +394,48 @@ export function QrLookupDialog({
 export function UnitCard({
   unit,
   href,
+  photoUrls = [],
+  showProductName = true,
 }: {
   unit: InventoryUnit;
   href: string;
+  photoUrls?: string[];
+  showProductName?: boolean;
 }) {
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const photoUrl = photoUrls[photoIndex] ?? null;
+  const productName = unit.barang?.nama ?? "Barang tidak ditemukan";
+
   return (
     <Link
       to={href}
       className="group block rounded-2xl border border-border/70 bg-card px-3 py-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition hover:bg-accent/25 focus-visible:ring-2 focus-visible:ring-ring sm:px-4 sm:py-4"
     >
-      <div className="grid grid-cols-[60px_minmax(0,1fr)] gap-3 sm:grid-cols-[64px_minmax(0,1fr)]">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-3 sm:grid-cols-[72px_minmax(0,1fr)]">
         <div
-          className="grid size-[60px] shrink-0 place-items-center overflow-hidden rounded-2xl border border-primary/10 bg-primary/[0.06] text-primary sm:size-16"
-          aria-label={"Pratinjau " + (unit.barang?.nama ?? "barang")}
+          className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl border border-primary/10 bg-primary/[0.06] text-primary sm:size-[72px]"
+          aria-label={"Foto " + productName}
         >
-          <Boxes className="size-6" aria-hidden="true" />
+          {photoUrl ? (
+            <img src={photoUrl} alt={"Foto " + productName} className="size-full object-cover" onError={() => setPhotoIndex((index) => index + 1)} />
+          ) : (
+            <Boxes className="size-6" aria-hidden="true" />
+          )}
         </div>
 
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 pr-1">
-              <p className="truncate text-[15px] font-semibold leading-5">{unit.kode_unit}</p>
-              <p className="truncate text-[13px] leading-5 text-muted-foreground">
-                {unit.barang?.nama ?? "Barang tidak ditemukan"}
-                {unit.varian?.nama ? " · " + unit.varian.nama : ""}
+              <p className="truncate text-[15px] font-semibold leading-5">
+                {showProductName ? productName : unit.varian?.nama ?? "Unit fisik"}
               </p>
+              {showProductName ? (
+                <p className="truncate text-[13px] leading-5 text-muted-foreground">{unit.varian?.nama ?? "Tanpa varian"}</p>
+              ) : null}
+              <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <Badge variant="outline" className="shrink-0 rounded-full px-2 py-0.5 text-[10px]">{inventoryUnitDisplayLabel(unit.kode_unit)}</Badge>
+                <span className="min-w-0 break-all font-mono text-[10px] leading-4 text-muted-foreground">Kode: {unit.kode_unit}</span>
+              </div>
             </div>
             <InventoryStatusBadge status={unit.status} />
           </div>
@@ -408,24 +446,18 @@ export function UnitCard({
                 <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>Lokasi</span>
               </span>
-              <span className="min-w-0 truncate text-right font-medium">
-                {unit.lokasi?.nama ?? "Belum ditentukan"}
-              </span>
+              <span className="min-w-0 truncate text-right font-medium">{unit.lokasi?.nama ?? "Belum ditentukan"}</span>
             </div>
             <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2">
               <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
                 <FileText className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>Kondisi</span>
               </span>
-              <span className="min-w-0 truncate text-right font-medium">
-                {unit.kondisi_ringkas ?? "Belum dicatat"}
-              </span>
+              <span className="min-w-0 truncate text-right font-medium">{unit.kondisi_ringkas ?? "Belum dicatat"}</span>
             </div>
           </div>
 
-          {unit.status === "rented" ? (
-            <div className="mt-1.5 text-xs font-medium text-primary">Penyewaan aktif</div>
-          ) : null}
+          {unit.status === "rented" ? <div className="mt-1.5 text-xs font-medium text-primary">Penyewaan aktif</div> : null}
         </div>
       </div>
 

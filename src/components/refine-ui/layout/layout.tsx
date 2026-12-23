@@ -1,7 +1,7 @@
 "use client";
 
 import { Link, useLocation } from "react-router";
-import { Bell, Home, Menu, QrCode, RotateCcw, Search } from "lucide-react";
+import { Home, Menu, QrCode, RotateCcw, Search, Sparkles } from "lucide-react";
 import { Header } from "@/components/refine-ui/layout/header";
 import { ThemeProvider } from "@/components/refine-ui/theme/theme-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -11,19 +11,20 @@ import { useState } from "react";
 import type { PropsWithChildren } from "react";
 import { QrScanDialog } from "@/components/qr-operasional/qr-operasional";
 import { Sidebar } from "./sidebar";
+import { AkashaAssistantEntry } from "@/features/akasha-assistant/assistant-entry";
 
 const mobileNav = [
   ["Beranda", paths.dashboard, Home],
   ["Penyewaan", paths.penyewaan, Search],
   ["Scan QR", "", QrCode],
-  ["Notifikasi", paths.pemberitahuan, Bell],
+  ["AI Assistant", "", Sparkles],
 ] as const;
 
 const returnNav = [
   ["Beranda", paths.dashboard, Home],
   ["Pengembalian", paths.pengembalian, RotateCcw],
   ["Pindai QR", paths.pengembalian + "?scan=1", QrCode],
-  ["Notifikasi", paths.pemberitahuan, Bell],
+  ["AI Assistant", "", Sparkles],
 ] as const;
 
 function isReturnPath(pathname: string) {
@@ -54,8 +55,19 @@ function isFocusedProcurementPath(pathname: string) {
   return Boolean(supplierFocused || purchaseFocused);
 }
 
+function isMobileNavigationHidden(pathname: string) {
+  return (
+    isFocusedTransactionPath(pathname) ||
+    isFocusedInspectionPath(pathname) ||
+    isFocusedMaintenancePath(pathname) ||
+    isFocusedProcurementPath(pathname)
+  );
+}
+
 export function Layout({ children }: PropsWithChildren) {
   const location = useLocation();
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const mobileNavigationHidden = isMobileNavigationHidden(location.pathname);
   const focusedInspection = isFocusedInspectionPath(location.pathname);
   const focusedMaintenance = isFocusedMaintenancePath(location.pathname);
   const focusedProcurement = isFocusedProcurementPath(location.pathname);
@@ -70,24 +82,23 @@ export function Layout({ children }: PropsWithChildren) {
           <main className="mx-auto flex w-full max-w-[1500px] flex-1 flex-col px-3 pb-24 pt-4 sm:px-5 sm:pt-5 lg:px-6 lg:pb-8 lg:pt-6">
             {children}
           </main>
-          <MobileBottomNav />
+          <MobileBottomNav onOpenAssistant={() => setAssistantOpen(true)} assistantOpen={assistantOpen} />
+          <AkashaAssistantEntry
+            open={assistantOpen}
+            onOpenChange={setAssistantOpen}
+            showOnMobile={mobileNavigationHidden}
+            compact={focusedWorkspace || isFocusedTransactionPath(location.pathname)}
+          />
         </SidebarInset>
       </SidebarProvider>
     </ThemeProvider>
   );
 }
 
-function MobileBottomNav() {
+function MobileBottomNav({ onOpenAssistant, assistantOpen }: { onOpenAssistant: () => void; assistantOpen: boolean }) {
   const location = useLocation();
   const [qrOpen, setQrOpen] = useState(false);
-  if (
-    isFocusedTransactionPath(location.pathname) ||
-    isFocusedInspectionPath(location.pathname) ||
-    isFocusedMaintenancePath(location.pathname) ||
-    isFocusedProcurementPath(location.pathname)
-  ) {
-    return null;
-  }
+  if (isMobileNavigationHidden(location.pathname)) return null;
 
   const returnMode = isReturnPath(location.pathname);
   const items = returnMode ? returnNav : mobileNav;
@@ -100,8 +111,9 @@ function MobileBottomNav() {
       >
       {items.map(([label, path, Icon]) => {
         const isScan = label === "Scan QR";
+        const isAssistant = label === "AI Assistant";
         const cleanPath = path.split("?")[0];
-        const active = !isScan && (path.includes("?")
+        const active = !isScan && !isAssistant && (path.includes("?")
           ? location.search.includes("scan=1") && location.pathname === cleanPath
           : location.pathname === cleanPath || (cleanPath !== paths.dashboard && location.pathname.startsWith(cleanPath + "/")));
         return isScan ? (
@@ -115,6 +127,23 @@ function MobileBottomNav() {
             )}
           >
             <Icon className="size-4 shrink-0" aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        ) : isAssistant ? (
+          <button
+            key={label}
+            type="button"
+            onClick={onOpenAssistant}
+            aria-label="Buka Akasha Assistant"
+            aria-haspopup="dialog"
+            aria-expanded={assistantOpen}
+            title="Akasha Assistant"
+            className={cn(
+              "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[9px] font-medium whitespace-nowrap text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              assistantOpen && "bg-primary/10 text-primary",
+            )}
+          >
+            <Icon className="size-[19px] shrink-0" aria-hidden="true" />
             <span>{label}</span>
           </button>
         ) : (

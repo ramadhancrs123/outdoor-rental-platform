@@ -202,7 +202,7 @@ export async function listMaintenanceQueue(
 export async function listMaintenanceUnitCandidates(usahaId: string, search = ""): Promise<MaintenanceUnitCandidate[]> {
   const { data, error } = await supabase
     .from("unit_barang")
-    .select("unit_barang_id,kode_unit,status,barang:barang!unit_barang_tenant_fk(barang_id,nama)")
+    .select("unit_barang_id,kode_unit,status,barang:barang!unit_barang_tenant_fk(barang_id,nama),varian:varian_barang!unit_variant_product_tenant_fk(varian_barang_id,nama)")
     .eq("usaha_id", usahaId)
     .in("status", ["ready", "inspection_pending"])
     .order("kode_unit", { ascending: true })
@@ -210,14 +210,21 @@ export async function listMaintenanceUnitCandidates(usahaId: string, search = ""
   if (error) throw error;
 
   const term = search.trim().toLowerCase();
-  return ((data ?? []) as Array<{ unit_barang_id: string; kode_unit: string; status: string; barang?: { nama?: string | null } | null }>)
+  return ((data ?? []) as Array<{
+    unit_barang_id: string;
+    kode_unit: string;
+    status: string;
+    barang?: { nama?: string | null } | null;
+    varian?: { nama?: string | null } | null;
+  }>)
     .map((unit) => ({
       unit_barang_id: unit.unit_barang_id,
       kode_unit: unit.kode_unit,
       status: unit.status,
       barang_nama: unit.barang?.nama ?? null,
+      varian_nama: unit.varian?.nama ?? null,
     }))
-    .filter((unit) => !term || [unit.kode_unit, unit.barang_nama, unit.status].some((value) => value?.toLowerCase().includes(term)));
+    .filter((unit) => !term || [unit.kode_unit, unit.barang_nama, unit.varian_nama, unit.status].some((value) => value?.toLowerCase().includes(term)));
 }
 
 export async function listMaintenanceInspectionCandidates(

@@ -68,7 +68,7 @@ describe("Pemberitahuan compact UI", () => {
     mocks.markNotificationRead.mockReset();
     mocks.resolveNotificationTarget.mockReset();
     mocks.subscribeToAdminNotifications.mockReset();
-    mocks.listNotifications.mockResolvedValue({ items: notifications, unreadCount: 1 });
+    mocks.listNotifications.mockResolvedValue({ items: notifications, totalCount: 22, unreadCount: 1 });
     mocks.resolveNotificationTarget.mockImplementation((item: (typeof notifications)[number]) => item.action_target);
     mocks.subscribeToAdminNotifications.mockReturnValue(() => undefined);
     mocks.markNotificationRead.mockResolvedValue(undefined);
@@ -81,14 +81,29 @@ describe("Pemberitahuan compact UI", () => {
 
     expect(screen.getByText("1 belum dibaca")).toBeInTheDocument();
     expect(screen.getByText("Semua aktivitas")).toBeInTheDocument();
+    expect(screen.getByText("22 notifikasi")).toBeInTheDocument();
+    expect(mocks.listNotifications).toHaveBeenCalledWith("usaha-1", "admin-1", 10, 1, true);
     expect(screen.getByText("Tinggi")).toBeInTheDocument();
-    expect(screen.getByText("Sumber tidak tersedia")).toBeInTheDocument();
+    expect(screen.getByText("Riwayat")).toBeInTheDocument();
 
     const row = document.querySelector('[data-notification-id="notice-1"]');
     expect(row).not.toBeNull();
-    expect(row).toHaveClass("py-3");
+    expect(row).toHaveClass("py-2.5");
     expect(row).toHaveClass("border-l-primary");
-    expect(within(row as HTMLElement).getByRole("link", { name: /Buka sumber/ })).toHaveAttribute("href", "/penyewaan/rental-1");
+    expect(within(row as HTMLElement).getByRole("link", { name: "Buka" })).toHaveAttribute("href", "/penyewaan/rental-1");
+  });
+
+  it("loads the selected page from the server and exposes compact pagination", async () => {
+    renderPage();
+    await screen.findByText("Pembayaran penyewaan tercatat");
+
+    const pagination = screen.getByRole("navigation", { name: "Paginasi pemberitahuan" });
+    expect(within(pagination).getByRole("button", { name: "Halaman 1" })).toHaveAttribute("aria-current", "page");
+    expect(within(pagination).getByRole("button", { name: "Halaman sebelumnya" })).toBeDisabled();
+    expect(within(pagination).getByRole("button", { name: "Halaman berikutnya" })).toBeEnabled();
+
+    fireEvent.click(within(pagination).getByRole("button", { name: "Halaman 2" }));
+    await waitFor(() => expect(mocks.listNotifications).toHaveBeenLastCalledWith("usaha-1", "admin-1", 10, 2, true));
   });
 
   it("marks a single notification as read", async () => {
@@ -103,7 +118,7 @@ describe("Pemberitahuan compact UI", () => {
     renderPage();
     await screen.findByText("Pembayaran penyewaan tercatat");
 
-    fireEvent.click(screen.getByRole("button", { name: /Tandai semua dibacaBaca semua/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Tandai semua dibaca" })[0]);
     await waitFor(() => expect(mocks.markAllNotificationsRead).toHaveBeenCalledWith("usaha-1", "admin-1"));
   });
 });

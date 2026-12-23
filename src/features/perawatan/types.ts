@@ -89,6 +89,7 @@ export type MaintenanceUnitCandidate = {
   kode_unit: string;
   status: string;
   barang_nama: string | null;
+  varian_nama: string | null;
 };
 
 export type MaintenanceInspectionCandidate = {

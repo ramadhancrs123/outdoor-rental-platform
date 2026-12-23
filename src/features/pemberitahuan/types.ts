@@ -26,5 +26,6 @@ export type NotificationRevalidation = {
 
 export type NotificationListResult = {
   items: NotificationRecord[];
+  totalCount: number;
   unreadCount: number;
 };

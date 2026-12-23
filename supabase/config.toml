@@ -1,1 +1,4 @@
 project_id = "nbirkybutpvtrqifaxlt"
+
+[functions.akasha-assistant]
+verify_jwt = true

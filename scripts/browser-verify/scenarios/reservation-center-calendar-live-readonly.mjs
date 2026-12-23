@@ -63,7 +63,9 @@ export default async function reservationCenterCalendarLiveReadonly({ page, capt
   const workspace = page.locator('[data-testid="akasha-smart-booking-list"]');
   await workspace.waitFor({ state: "visible", timeout: 25000 });
   await workspace.getByRole("heading", { name: "Reservasi", exact: true }).waitFor();
-  await workspace.getByRole("tab", { name: "Kalender" }).waitFor({ state: "visible" });
+  const calendarTab = workspace.getByRole("tab", { name: "Kalender" });
+  await calendarTab.waitFor({ state: "visible" });
+  await calendarTab.click();
   await workspace.getByText("Kalender reservasi", { exact: true }).waitFor({ state: "visible" });
 
   await waitUntil(() => calendarResponses.length >= 1, "data kalender pertama");
@@ -113,10 +115,9 @@ export default async function reservationCenterCalendarLiveReadonly({ page, capt
   await assertNoHorizontalOverflow(page, "Reservasi Center");
   await capture("reservation-center-calendar-live");
 
-  await workspace.getByRole("tab", { name: "Daftar & tindak lanjut" }).click();
+  await workspace.getByRole("tab", { name: /Daftar Reservasi/ }).click();
   await workspace.getByRole("textbox", { name: "Cari reservasi" }).waitFor({ state: "visible" });
   await workspace.getByRole("combobox", { name: "Filter status reservasi" }).waitFor({ state: "visible" });
-  await workspace.getByRole("button", { name: "Reset" }).waitFor({ state: "visible" });
   await waitUntil(() => listResponses.length >= 1, "daftar reservasi dari database");
   const listResponse = listResponses[0];
   if (listResponse.status !== 200) {

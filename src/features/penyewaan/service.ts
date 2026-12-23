@@ -413,7 +413,15 @@ export async function getRentalOverviewCounts(usahaId: string): Promise<RentalOv
 
   const [total, active, completed, fines] = await Promise.all([
     countByStatus(),
-    countByStatus("active"),
+    (async () => {
+      const { count, error } = await supabase
+        .from("penyewaan")
+        .select("penyewaan_id", { count: "exact", head: true })
+        .eq("usaha_id", usahaId)
+        .in("status", ["active", "return_in_progress"]);
+      if (error) throw error;
+      return count ?? 0;
+    })(),
     countByStatus("completed"),
     supabase
       .from("evaluasi_konsekuensi_penyewaan")
@@ -433,7 +441,9 @@ export async function listRentals(usahaId: string, filters: RentalListFilters, t
   const end = start + filters.pageSize - 1;
   let query = supabase.from("penyewaan").select(RENTAL_SELECT, { count: "exact" }).eq("usaha_id", usahaId);
 
-  if (filters.status && filters.status !== "all") {
+  if (filters.status === "active_group") {
+    query = query.in("status", ["active", "return_in_progress"]);
+  } else if (filters.status && filters.status !== "all") {
     query = query.eq("status", filters.status);
   }
 
@@ -479,7 +489,14 @@ export async function listRentals(usahaId: string, filters: RentalListFilters, t
     }
     query = query.or(clauses.join(","));
   }
-  query = query.order("jadwal_mulai", { ascending: false }).order("nomor_penyewaan", { ascending: false }).range(start, end);
+  if (filters.sort === "schedule_asc") {
+    query = query.order("jadwal_mulai", { ascending: true });
+  } else if (filters.sort === "schedule_desc") {
+    query = query.order("jadwal_mulai", { ascending: false });
+  } else {
+    query = query.order("created_at", { ascending: false });
+  }
+  query = query.order("nomor_penyewaan", { ascending: false }).range(start, end);
   const { data, error, count } = await query;
   if (error) throw error;
   const rows = (data ?? []) as RentalHeader[];

@@ -33,8 +33,11 @@ export function supplierStatusVariant(
   return "secondary";
 }
 
-export function purchaseStatusVariant(): "default" | "secondary" | "destructive" | "outline" {
-  return "secondary";
+export function purchaseStatusVariant(status = ""): "default" | "secondary" | "destructive" | "outline" {
+  if (status === "completed" || status === "received") return "default";
+  if (status === "cancelled") return "destructive";
+  if (status === "draft") return "secondary";
+  return "outline";
 }
 
 export function formatProcurementDate(value: string | null | undefined) {

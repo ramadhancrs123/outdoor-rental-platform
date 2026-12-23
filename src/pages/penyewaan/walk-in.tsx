@@ -352,17 +352,23 @@ export function RentalWalkIn() {
 
   const products = useQuery({
     queryKey: ["penyewaan", "walk-in", "products", context.data?.usahaId],
-    queryFn: () => listCatalogProducts(context.data!.usahaId, { ...DEFAULT_CATALOG_FILTERS, pageSize: 100 }),
+    queryFn: () => listCatalogProducts(context.data!.usahaId, { ...DEFAULT_CATALOG_FILTERS, status: "active", pageSize: 100 }),
     enabled: Boolean(context.data?.usahaId && catalogPickerOpen && selectionMode === "rental" && !rentalId && !isReservationFlow && !isSmartBookingFlow),
     staleTime: 60_000,
   });
 
   const packages = useQuery({
     queryKey: ["penyewaan", "walk-in", "packages", context.data?.usahaId],
-    queryFn: () => listCatalogPackages(context.data!.usahaId),
+    queryFn: () => listCatalogPackages(context.data!.usahaId, { status: "active" }),
     enabled: Boolean(context.data?.usahaId && catalogPickerOpen && selectionMode === "package" && !rentalId && !isReservationFlow && !isSmartBookingFlow),
     staleTime: 60_000,
   });
+
+  const activePackages = useMemo(
+    () => (packages.data ?? []).filter((pkg) => pkg.status === "active"),
+    [packages.data],
+  );
+
 
   const packageAvailability = useQuery<InventoryPackageAvailability[]>({
     queryKey: ["penyewaan", "walk-in", "package-availability", context.data?.usahaId, startAt, endAt],
@@ -371,7 +377,7 @@ export function RentalWalkIn() {
       endAt: localDateTimeToUtcIso(endAt, context.data!.timezone),
     }),
     enabled: Boolean(
-      context.data?.usahaId && catalogPickerOpen && selectionMode === "package" && Boolean(packages.data?.length) && !rentalId && !isReservationFlow && startAt && endAt
+      context.data?.usahaId && catalogPickerOpen && selectionMode === "package" && Boolean(activePackages.length) && !rentalId && !isReservationFlow && startAt && endAt
       && new Date(endAt).getTime() > new Date(startAt).getTime(),
     ),
     staleTime: 10_000,
@@ -414,7 +420,13 @@ export function RentalWalkIn() {
       context.data?.usahaId,
       itemDialogId || null,
     ],
-    queryFn: () => getCatalogProduct(context.data!.usahaId, itemDialogId),
+    queryFn: async () => {
+      const product = await getCatalogProduct(context.data!.usahaId, itemDialogId);
+      if (product.status !== "active") {
+        throw new Error("Barang sudah nonaktif dan tidak dapat dipilih untuk penyewaan.");
+      }
+      return product;
+    },
     enabled: Boolean(context.data?.usahaId && catalogPickerOpen && itemDialogId && !rentalId && !isReservationFlow),
     staleTime: 60_000,
   });
@@ -422,9 +434,9 @@ export function RentalWalkIn() {
   const selectedPackage = useMemo<CatalogPackage | null>(
     () =>
       packageDialogId
-        ? (packages.data ?? []).find((item) => item.paket_sewa_id === packageDialogId) ?? null
+        ? activePackages.find((item) => item.paket_sewa_id === packageDialogId) ?? null
         : null,
-    [packageDialogId, packages.data],
+    [activePackages, packageDialogId],
   );
 
   const packageDetail = useQuery({
@@ -435,8 +447,13 @@ export function RentalWalkIn() {
       context.data?.usahaId,
       packageDialogId || null,
     ],
-    queryFn: () => getCatalogPackageDetails(context.data!.usahaId, selectedPackage!.paket_sewa_id),
-    enabled: Boolean(context.data?.usahaId && catalogPickerOpen && packageDialogId && !rentalId && !isReservationFlow),
+    queryFn: async () => {
+      if (!selectedPackage || selectedPackage.status !== "active") {
+        throw new Error("Paket sudah nonaktif dan tidak dapat dipilih untuk penyewaan.");
+      }
+      return getCatalogPackageDetails(context.data!.usahaId, selectedPackage.paket_sewa_id);
+    },
+    enabled: Boolean(context.data?.usahaId && catalogPickerOpen && packageDialogId && selectedPackage && !rentalId && !isReservationFlow),
     staleTime: 60_000,
   });
 
@@ -742,13 +759,22 @@ export function RentalWalkIn() {
   }, [products.data?.products]);
 
   const selectedProduct = useMemo<CatalogProduct | null>(
-    () => (itemDialogId ? (products.data?.products ?? []).find((product) => product.barang_id === itemDialogId) ?? null : null),
-    [itemDialogId, products.data?.products],
+    () => (itemDialogId ? activeProducts.find((product) => product.barang_id === itemDialogId) ?? null : null),
+    [activeProducts, itemDialogId],
   );
 
   useEffect(() => {
-    if (!catalogDialog.open || catalogDialog.mode !== "item" || !productDetail.data || selectedVariantId) return;
+    if (!catalogDialog.open || catalogDialog.mode !== "item" || !productDetail.data) return;
+    if (selectedVariantId === "__base") return;
+    if (selectedVariantId) {
+      const selected = productDetail.data.variants.find((variant) => variant.varian_barang_id === selectedVariantId);
+      if (!selected || selected.status !== "active" || !(selected.is_rentable ?? productDetail.data.is_rentable)) {
+        setSelectedVariantId("");
+      }
+      return;
+    }
     const activeVariant = productDetail.data.variants.find((variant) =>
+      variant.status === "active" &&
       (variant.is_rentable ?? productDetail.data?.is_rentable) &&
       productDetail.data?.tariffs.some(
         (tariff) =>
@@ -762,7 +788,7 @@ export function RentalWalkIn() {
   const selectedVariant = useMemo(
     () =>
       productDetail.data?.variants.find(
-        (variant) => variant.varian_barang_id === selectedVariantId,
+        (variant) => variant.varian_barang_id === selectedVariantId && variant.status === "active",
       ) ?? null,
     [productDetail.data?.variants, selectedVariantId],
   );
@@ -809,6 +835,7 @@ export function RentalWalkIn() {
     : 0;
   const pricedVariantId =
     productDetail.data?.variants.find((variant) =>
+      variant.status === "active" &&
       (variant.is_rentable ?? productDetail.data?.is_rentable) &&
       productDetail.data?.tariffs.some(
         (tariff) =>
@@ -816,7 +843,7 @@ export function RentalWalkIn() {
           isActiveCatalogTariff(tariff, rentalTariffAt),
       ),
     )?.varian_barang_id ?? "";
-  const effectiveVariantId = selectedVariantId || pricedVariantId;
+  const effectiveVariantId = selectedVariant?.varian_barang_id ?? pricedVariantId;
 
   const periodPreview =
     startAt && endAt && context.data
@@ -2207,12 +2234,12 @@ export function RentalWalkIn() {
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
                     {packages.isPending ? <div className="col-span-full rounded-xl border border-dashed p-6 text-center text-[10px] text-muted-foreground"><Loader2 className="mx-auto mb-2 size-4 animate-spin" />Memuat paket rental…</div> : null}
                     {packages.isError ? <Alert variant="destructive" className="col-span-full"><AlertDescription>{commandMessage(packages.error, "Katalog paket gagal dimuat.")}</AlertDescription></Alert> : null}
-                    {packages.isSuccess && !packages.data?.length ? (
+                    {packages.isSuccess && !activePackages.length ? (
                       <div className="col-span-full rounded-xl border border-dashed p-8 text-center text-[10px] text-muted-foreground">
                         Belum ada paket rental aktif. Barang sewa dan barang jual tetap tersedia melalui tab masing-masing.
                       </div>
                     ) : null}
-                    {(packages.data ?? [])
+                    {activePackages
                       .filter((pkg) => matchesCatalogTerm(catalogSearch, pkg.nama, "Paket rental", pkg.slug))
                       .map((pkg) => {
                         const availability = packageAvailability.data?.find((item) => item.paket_sewa_id === pkg.paket_sewa_id);
@@ -2583,14 +2610,14 @@ export function RentalWalkIn() {
                     <AlertDescription>{commandMessage(productDetail.error, "Coba tutup lalu pilih barang kembali.")}</AlertDescription>
                   </Alert>
                 ) : null}
-                {productDetail.data?.variants?.filter((variant) => variant.is_rentable ?? productDetail.data?.is_rentable).length ? (
+                {productDetail.data?.variants?.filter((variant) => variant.status === "active" && (variant.is_rentable ?? productDetail.data?.is_rentable)).length ? (
                   <label className="block space-y-1">
                     <span className="text-[10px] font-medium text-muted-foreground">Varian / unit barang</span>
                     <Select value={selectedVariantId || "__base"} onValueChange={(value) => setSelectedVariantId(value === "__base" ? "" : value)}>
                       <SelectTrigger className="h-10 rounded-xl text-[11px]"><SelectValue placeholder="Pilih varian" /></SelectTrigger>
                       <SelectContent>
                         {productDetail.data.is_rentable ? <SelectItem value="__base">Tanpa varian</SelectItem> : null}
-                        {productDetail.data.variants.filter((variant) => variant.is_rentable ?? productDetail.data?.is_rentable).map((variant) => <SelectItem key={variant.varian_barang_id} value={variant.varian_barang_id}>{variant.nama}</SelectItem>)}
+                        {productDetail.data.variants.filter((variant) => variant.status === "active" && (variant.is_rentable ?? productDetail.data?.is_rentable)).map((variant) => <SelectItem key={variant.varian_barang_id} value={variant.varian_barang_id}>{variant.nama}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </label>

@@ -146,7 +146,7 @@ describe("Inventaris price correction", () => {
     renderDialog();
     await openDialog();
 
-    expect(await screen.findByText("HPP dan harga jual")).toBeInTheDocument();
+    expect(await screen.findByText("Harga Pokok dan Harga Jual")).toBeInTheDocument();
     expect(screen.getByText("Tarif sewa")).toBeInTheDocument();
     expect(screen.getAllByText("Kapasitas 2 · Single layer")).toHaveLength(2);
     expect(screen.queryByText("Varian nonaktif jual dan sewa")).not.toBeInTheDocument();
@@ -165,11 +165,11 @@ describe("Inventaris price correction", () => {
     renderDialog();
     await openDialog();
 
-    expect(await screen.findByText("HPP dan harga jual")).toBeInTheDocument();
+    expect(await screen.findByText("Harga Pokok dan Harga Jual")).toBeInTheDocument();
     expect(screen.getByText("Tarif sewa")).toBeInTheDocument();
-    expect(screen.getByText("Channel Sewa")).toBeInTheDocument();
-    expect(screen.getByText("Channel Jual")).toBeInTheDocument();
-    expect(screen.getByLabelText("HPP varian (IDR)")).toBeInTheDocument();
+    expect(screen.getByText("Digunakan untuk Sewa")).toBeInTheDocument();
+    expect(screen.getByText("Digunakan untuk Penjualan")).toBeInTheDocument();
+    expect(screen.getByLabelText("Harga Pokok Varian (IDR)")).toBeInTheDocument();
     expect(screen.getByLabelText("Harga jual varian (IDR)")).toBeInTheDocument();
     expect(screen.getByText("Sewa Tenda Single Layer / 1 Hari")).toBeInTheDocument();
   });
@@ -178,9 +178,9 @@ describe("Inventaris price correction", () => {
     renderDialog();
     await openDialog();
 
-    const hppInput = await screen.findByLabelText("HPP barang (IDR)");
+    const hppInput = await screen.findByLabelText("Harga Pokok Barang (IDR)");
     fireEvent.change(hppInput, { target: { value: "27500" } });
-    fireEvent.click(screen.getAllByRole("button", { name: "Simpan HPP" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Simpan Harga Pokok" })[0]);
 
     await waitFor(() => expect(catalogMock.setCatalogProductPurchaseCost).toHaveBeenCalledWith(
       "usaha-1",
@@ -226,7 +226,7 @@ describe("Inventaris price correction", () => {
     });
     const saleOnly = renderDialog();
     await openDialog();
-    expect(await screen.findByText("HPP dan harga jual")).toBeInTheDocument();
+    expect(await screen.findByText("Harga Pokok dan Harga Jual")).toBeInTheDocument();
     expect(screen.queryByText("Tarif sewa")).not.toBeInTheDocument();
     saleOnly.unmount();
 
@@ -240,6 +240,6 @@ describe("Inventaris price correction", () => {
     fireEvent.click(screen.getByRole("button", { name: /Koreksi Harga/ }));
     await screen.findByRole("dialog");
     expect(await screen.findByText("Tarif sewa")).toBeInTheDocument();
-    expect(screen.queryByText("HPP dan harga jual")).not.toBeInTheDocument();
+    expect(screen.queryByText("Harga Pokok dan Harga Jual")).not.toBeInTheDocument();
   });
 });

@@ -1450,12 +1450,16 @@ export async function reconcileCatalogMutation(
 }
 
 
-export async function listCatalogPackages(usahaId: string): Promise<import("./types").CatalogPackage[]> {
-  const { data, error } = await supabase
+export async function listCatalogPackages(
+  usahaId: string,
+  options: { status?: "active" | "inactive" | "all" } = {},
+): Promise<import("./types").CatalogPackage[]> {
+  let query = supabase
     .from("paket_sewa")
     .select("paket_sewa_id,usaha_id,nama,slug,deskripsi,harga_dasar,currency_code,status,is_public,metadata,updated_at")
-    .eq("usaha_id", usahaId)
-    .order("nama", { ascending: true });
+    .eq("usaha_id", usahaId);
+  if (options.status && options.status !== "all") query = query.eq("status", options.status);
+  const { data, error } = await query.order("nama", { ascending: true });
   if (error) throw error;
 
   const packages = (data ?? []) as import("./types").CatalogPackage[];

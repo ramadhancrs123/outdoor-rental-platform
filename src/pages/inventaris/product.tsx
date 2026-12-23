@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -33,6 +33,7 @@ import {
   formatInventoryDateTime,
   inventoryEventLabel,
   inventoryStatusLabel,
+  inventoryUnitDisplayLabel,
   getInventoryProductDetail,
   listInventoryUnitMediaForUnits,
   listInventoryUnits,
@@ -118,11 +119,18 @@ function UnitCompactRow({
   productPhoto?: string;
 }) {
   const displayName = [unit.barang?.nama || productName, unit.varian?.nama].filter(Boolean).join(" · ");
-  const hasPhysicalPhoto = Boolean(physicalPhoto?.signed_url);
-  const hasVariantPhoto = !hasPhysicalPhoto && Boolean(variantPhoto);
-  const photoUrl = hasPhysicalPhoto
-    ? physicalPhoto?.signed_url ?? null
-    : variantPhoto || productPhoto || null;
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const photoCandidates = [physicalPhoto?.signed_url, variantPhoto, productPhoto].filter((url): url is string => Boolean(url));
+  const photoUrl = photoCandidates[photoIndex] ?? null;
+  const photoCandidateKey = photoCandidates.join("|");
+  useEffect(() => setPhotoIndex(0), [unit.unit_barang_id, photoCandidateKey]);
+  const photoSourceLabel = !photoUrl
+    ? null
+    : photoUrl === physicalPhoto?.signed_url
+      ? "Foto unit"
+      : photoUrl === variantPhoto
+        ? "Foto varian"
+        : "Foto barang";
 
   return (
     <Link
@@ -130,12 +138,12 @@ function UnitCompactRow({
       className="group box-border flex w-full max-w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-xl border border-border/70 bg-card px-3 py-2.5 outline-none transition hover:bg-accent/25 focus-visible:ring-2 focus-visible:ring-ring sm:gap-3 sm:rounded-2xl sm:px-3.5 sm:py-3"
     >
       <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-primary/[0.055] text-primary sm:size-12 sm:rounded-xl">
-        {photoUrl ? <img src={photoUrl} alt={hasPhysicalPhoto ? "Foto fisik " + unit.kode_unit : hasVariantPhoto ? "Foto varian " + displayName : "Foto produk " + productName} className="size-full object-cover" /> : <Boxes className="size-5" aria-hidden="true" />}
+        {photoUrl ? <img src={photoUrl} alt={photoSourceLabel + " " + displayName} className="size-full object-cover" onError={() => setPhotoIndex((index) => index + 1)} /> : <Boxes className="size-5" aria-hidden="true" />}
       </div>
       <div className="min-w-0 flex-1">
         <p className="break-words text-sm font-semibold leading-5">{displayName}</p>
-        <p className="mt-0.5 break-all font-mono text-[10px] leading-4 text-muted-foreground">Kode unit · {unit.kode_unit}</p>
-        {hasPhysicalPhoto ? <p className="mt-0.5 hidden text-[10px] font-medium text-emerald-700 dark:text-emerald-400 sm:block">Foto fisik unit</p> : hasVariantPhoto ? <p className="mt-0.5 hidden text-[10px] text-muted-foreground sm:block">Foto representatif varian</p> : productPhoto ? <p className="mt-0.5 hidden text-[10px] text-muted-foreground sm:block">Foto produk Katalog</p> : null}
+        <p className="mt-0.5 break-all text-[10px] leading-4 text-muted-foreground">{inventoryUnitDisplayLabel(unit.kode_unit)} · <span className="font-mono">Kode: {unit.kode_unit}</span></p>
+        {photoSourceLabel ? <p className="mt-0.5 hidden text-[10px] text-muted-foreground sm:block">{photoSourceLabel}</p> : null}
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground sm:mt-1.5 sm:gap-y-1.5 sm:text-xs">
           <Badge className={"shrink-0 rounded-full border px-2.5 py-1 text-[11px] " + statusTone(unit.status)}>
             {inventoryStatusLabel(unit.status)}
@@ -162,6 +170,8 @@ function VariantUnitGroups({
   productId,
   unitMediaById,
   productPhoto,
+  showUnitCounts = true,
+  allowAddUnit = true,
 }: {
   units: InventoryUnit[];
   variants: InventoryProductDetailType["variants"];
@@ -169,6 +179,8 @@ function VariantUnitGroups({
   productId: string;
   unitMediaById: Map<string, InventoryUnitMedia>;
   productPhoto?: string;
+  showUnitCounts?: boolean;
+  allowAddUnit?: boolean;
 }) {
   const groups = groupInventoryUnitsByVariant(units, variants);
   const variantById = new Map(variants.map((variant) => [variant.varian_barang_id, variant]));
@@ -183,12 +195,16 @@ function VariantUnitGroups({
               <p className="text-xs text-muted-foreground">{productName}</p>
             </div>
             <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 sm:justify-end">
-              <Badge variant="outline" className="rounded-full tabular-nums">{group.units.length} ditampilkan</Badge>
-              <Button asChild size="sm" variant="outline" className="h-8 rounded-lg px-2.5 text-[11px]">
-                <Link to={paths.inventarisCreate + "?barangId=" + productId + (group.key === "without-variant" ? "" : "&varianBarangId=" + group.key)}>
-                  <Plus className="size-3.5" />Tambah
-                </Link>
-              </Button>
+              {showUnitCounts ? (
+                <Badge variant="outline" className="rounded-full tabular-nums">{group.units.length} ditampilkan</Badge>
+              ) : null}
+              {allowAddUnit ? (
+                <Button asChild size="sm" variant="outline" className="h-8 rounded-lg px-2.5 text-[11px]">
+                  <Link to={paths.inventarisCreate + "?barangId=" + productId + (group.key === "without-variant" ? "" : "&varianBarangId=" + group.key)}>
+                    <Plus className="size-3.5" />Tambah
+                  </Link>
+                </Button>
+              ) : null}
             </div>
           </div>
           <div className="grid gap-2.5">
@@ -240,7 +256,8 @@ function ProductActivityTimeline({ detail }: { detail: InventoryProductDetailTyp
                 <Badge variant="outline" className="rounded-full">{inventoryEventLabel(item.jenis_kejadian)}</Badge>
                 <span className="text-xs text-muted-foreground">{formatInventoryDateTime(item.terjadi_at)}</span>
               </div>
-              <p className="text-sm font-semibold">{item.unit_kode}</p>
+              <p className="text-sm font-semibold">{inventoryUnitDisplayLabel(item.unit_kode)}</p>
+              <p className="font-mono text-[10px] text-muted-foreground">Kode unit: {item.unit_kode}</p>
               <p className="text-sm text-muted-foreground">
                 {item.status_sebelum || "—"} → {item.status_sesudah || "—"}
               </p>
@@ -278,6 +295,8 @@ export function InventoryProductShow() {
     staleTime: 30_000,
   });
 
+  const productIsActive = detail.data?.product.status === "active";
+
   const unitQueryFilters = useMemo<InventoryListFilters>(() => ({
     search: unitSearch,
     status: unitFilter === "ready" ? "ready" : unitFilter === "rented" ? "rented" : "all",
@@ -291,8 +310,12 @@ export function InventoryProductShow() {
   }), [id, unitFilter, unitPage, unitPageSize, unitSearch, unitVariantFilter]);
 
   const units = useQuery({
-    queryKey: ["inventaris", "product-units", context.data?.usahaId, unitQueryFilters],
-    queryFn: () => listInventoryUnits(context.data!.usahaId, unitQueryFilters),
+    queryKey: ["inventaris", "product-units", context.data?.usahaId, productIsActive, unitQueryFilters],
+    queryFn: () => listInventoryUnits(
+      context.data!.usahaId,
+      unitQueryFilters,
+      productIsActive ? { excludeUnitStatuses: ["inactive", "sold"] } : {},
+    ),
     enabled: Boolean(context.data?.usahaId && id && detail.data && tab === "units"),
     placeholderData: (previous) => previous,
     staleTime: 15_000,
@@ -397,10 +420,12 @@ export function InventoryProductShow() {
                   <Badge variant="secondary" className="rounded-full px-2.5 py-1 text-[11px]">
                     {product.kategori?.nama ?? "Tanpa kategori"}
                   </Badge>
-                  <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[11px]">
-                    {summary.variant_count} varian
-                  </Badge>
-                  {summary.attention_unit > 0 ? (
+                  {productIsActive ? (
+                    <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[11px]">
+                      {summary.variant_count} varian
+                    </Badge>
+                  ) : null}
+                  {productIsActive && summary.attention_unit > 0 ? (
                     <Badge variant="outline" className="rounded-full border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
                       {summary.attention_unit} perlu perhatian
                     </Badge>
@@ -409,25 +434,31 @@ export function InventoryProductShow() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-2">
-              {[
-                { label: "Total Unit", value: summary.total_unit, Icon: PackageOpen, bg: "bg-muted/30" },
-                { label: "Siap", value: summary.ready_unit, Icon: CheckCircle2, bg: "bg-emerald-50/55 dark:bg-emerald-950/15" },
-                { label: "Disewa", value: summary.rented_unit, Icon: CalendarClock, bg: "bg-sky-50/55 dark:bg-sky-950/15" },
-                { label: "Perhatian", value: summary.attention_unit, Icon: CircleAlert, bg: "bg-amber-50/55 dark:bg-amber-950/15" },
-              ].map(({ label, value, Icon, bg }) => {
-                const IconComponent = Icon as LucideIcon;
-                return (
-                <div key={String(label)} className={"rounded-2xl px-3.5 py-3 " + bg}>
-                  <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <IconComponent className="size-3.5" />
-                    {label}
-                  </div>
-                  <p className="mt-1 text-lg font-bold">{value as number}</p>
-                </div>
-                );
-              })}
-            </div>
+            {productIsActive ? (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-2">
+                {[
+                  { label: "Total Unit Aktif", value: summary.total_unit, Icon: PackageOpen, bg: "bg-muted/30" },
+                  { label: "Siap disewakan", value: summary.ready_unit, Icon: CheckCircle2, bg: "bg-emerald-50/55 dark:bg-emerald-950/15" },
+                  { label: "Disewa", value: summary.rented_unit, Icon: CalendarClock, bg: "bg-sky-50/55 dark:bg-sky-950/15" },
+                  { label: "Perhatian", value: summary.attention_unit, Icon: CircleAlert, bg: "bg-amber-50/55 dark:bg-amber-950/15" },
+                ].map(({ label, value, Icon, bg }) => {
+                  const IconComponent = Icon as LucideIcon;
+                  return (
+                    <div key={String(label)} className={"rounded-2xl px-3.5 py-3 " + bg}>
+                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <IconComponent className="size-3.5" />
+                        {label}
+                      </div>
+                      <p className="mt-1 text-lg font-bold">{value as number}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed bg-muted/20 px-3.5 py-3 text-xs leading-5 text-muted-foreground">
+                Barang nonaktif. Unit dan riwayat tetap tersimpan, tetapi tidak masuk ke KPI atau total inventaris aktif.
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -470,7 +501,7 @@ export function InventoryProductShow() {
                   ["Kategori", product.kategori?.nama ?? "Tanpa kategori"],
                   ["Status Katalog", product.status === "active" ? "Aktif" : "Nonaktif"],
                   ["Visibilitas", product.is_public ? "Publik" : "Internal"],
-                  ["Jumlah Unit", summary.total_unit + " unit fisik"],
+                  ["Jumlah Unit", productIsActive ? summary.total_unit + " unit fisik" : "Tidak masuk total inventaris aktif"],
                   ["Terakhir Diperbarui", formatInventoryDateTime(product.updated_at)],
                 ].map(([label, value], index) => (
                   <div
@@ -516,6 +547,7 @@ export function InventoryProductShow() {
           </div>
 
           <div className="min-w-0 space-y-4">
+            {productIsActive ? (
             <Card className="min-w-0 overflow-hidden rounded-[22px] border-border/70 shadow-none">
               <CardHeader className="p-4 pb-3">
                 <CardTitle className="flex items-center gap-2 text-base">
@@ -525,7 +557,7 @@ export function InventoryProductShow() {
               </CardHeader>
               <CardContent className="space-y-2.5 p-4 pt-0">
                 <div className="rounded-2xl bg-emerald-50/55 p-3.5 dark:bg-emerald-950/15">
-                  <p className="text-xs text-muted-foreground">Siap secara fisik</p>
+                  <p className="text-xs text-muted-foreground">Siap disewakan</p>
                   <p className="mt-1 text-2xl font-bold">{summary.ready_unit}</p>
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
                     Kondisi fisik unit siap. Ketersediaan pada tanggal sewa tetap perlu diperiksa melalui Reservasi atau Penyewaan.
@@ -545,11 +577,19 @@ export function InventoryProductShow() {
                 </div>
                 {summary.inactive_unit > 0 ? (
                   <div className="rounded-2xl border bg-muted/25 p-3.5 text-xs leading-5 text-muted-foreground">
-                    {summary.inactive_unit} unit dinonaktifkan dan tetap dipertahankan dalam riwayat.
+                    {summary.inactive_unit} unit nonaktif tidak dihitung ke stok aktif. Identitas dan riwayat tetap tersimpan.
                   </div>
                 ) : null}
               </CardContent>
             </Card>
+            ) : (
+              <Card className="rounded-[22px] border-dashed shadow-none">
+                <CardContent className="flex items-start gap-3 p-4 text-xs leading-5 text-muted-foreground">
+                  <PackageCheck className="mt-0.5 size-5 shrink-0" />
+                  <p>Status barang nonaktif. Ringkasan kesiapan unit tidak dimasukkan ke total inventaris aktif.</p>
+                </CardContent>
+              </Card>
+            )}
 
             <Card className="rounded-[22px] border-primary/15 bg-primary/[0.025] shadow-none">
               <CardContent className="space-y-3 p-4">
@@ -562,12 +602,19 @@ export function InventoryProductShow() {
                     </p>
                   </div>
                 </div>
-                <Button asChild className="w-full rounded-xl">
-                  <Link to={paths.inventaris + "?mode=units&barangId=" + product.barang_id}>
-                    Lihat Semua Unit
+                {productIsActive ? (
+                  <Button asChild className="w-full rounded-xl">
+                    <Link to={paths.inventaris + "?mode=units&barangId=" + product.barang_id}>
+                      Lihat Semua Unit
+                      <ArrowRight />
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button type="button" className="w-full rounded-xl" onClick={() => setTab("units")}>
+                    Lihat Unit Tersimpan
                     <ArrowRight />
-                  </Link>
-                </Button>
+                  </Button>
+                )}
               </CardContent>
             </Card>
 
@@ -578,7 +625,9 @@ export function InventoryProductShow() {
                     <Boxes className="size-5 text-primary" />
                     Daftar Unit Fisik
                   </CardTitle>
-                  <p className="mt-1 text-xs text-muted-foreground">Unit terbaru ditampilkan di sini.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                  {productIsActive ? "Unit terbaru ditampilkan di sini." : "Daftar unit tetap tersedia untuk pemeriksaan dan riwayat."}
+                </p>
                 </div>
                 <Button
                   type="button"
@@ -598,6 +647,8 @@ export function InventoryProductShow() {
                   productId={product.barang_id}
                   unitMediaById={unitMediaById}
                   productPhoto={cover?.url}
+                  showUnitCounts={productIsActive}
+                  allowAddUnit={productIsActive}
                 />
                 {!data.units.units.length ? (
                   <div className="rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">
@@ -616,26 +667,43 @@ export function InventoryProductShow() {
             <CardContent className="p-3.5 sm:p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-semibold">Daftar Unit ({summary.total_unit})</h2>
-                  <p className="text-xs text-muted-foreground">Kesiapan dan penggunaan setiap unit mengikuti catatan unit fisik.</p>
+                  <h2 className="font-semibold">
+                    {productIsActive ? "Daftar Unit (" + summary.total_unit + ")" : "Daftar Unit Tersimpan"}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {productIsActive
+                      ? "Kesiapan dan penggunaan setiap unit mengikuti catatan unit fisik."
+                      : "Unit barang nonaktif tetap dapat dilihat, tetapi tidak masuk total inventaris aktif."}
+                  </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button asChild variant="outline" className="h-9 rounded-xl px-3 text-xs">
-                    <Link to={paths.inventaris + "?mode=units&barangId=" + product.barang_id}>
-                      Kelola Unit
+                  {productIsActive ? (
+                    <Button asChild variant="outline" className="h-9 rounded-xl px-3 text-xs">
+                      <Link to={paths.inventaris + "?mode=units&barangId=" + product.barang_id}>
+                        Kelola Unit
+                        <Settings2 />
+                      </Link>
+                    </Button>
+                  ) : (
+                    <Button type="button" variant="outline" className="h-9 rounded-xl px-3 text-xs" onClick={() => setTab("units")}>
+                      Unit Tersimpan
                       <Settings2 />
-                    </Link>
-                  </Button>
-                  <InventoryPriceCorrectionDialog
-                    usahaId={context.data!.usahaId}
-                    productId={product.barang_id}
-                    productName={product.nama}
-                  />
-                  <Button asChild className="h-9 rounded-xl px-3 text-xs">
-                    <Link to={paths.inventarisCreate + "?barangId=" + product.barang_id}>
-                      <Plus />Tambah Unit
-                    </Link>
-                  </Button>
+                    </Button>
+                  )}
+                  {productIsActive ? (
+                    <InventoryPriceCorrectionDialog
+                      usahaId={context.data!.usahaId}
+                      productId={product.barang_id}
+                      productName={product.nama}
+                    />
+                  ) : null}
+                  {productIsActive ? (
+                    <Button asChild className="h-9 rounded-xl px-3 text-xs">
+                      <Link to={paths.inventarisCreate + "?barangId=" + product.barang_id}>
+                        <Plus />Tambah Unit
+                      </Link>
+                    </Button>
+                  ) : null}
                 </div>
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
@@ -665,7 +733,7 @@ export function InventoryProductShow() {
               <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1">
                 {([
                   ["all", "Semua", summary.total_unit],
-                  ["ready", "Siap", summary.ready_unit],
+                  ["ready", "Siap disewakan", summary.ready_unit],
                   ["rented", "Disewa", summary.rented_unit],
                   ["attention", "Perhatian", summary.attention_unit],
                 ] as const).map(([value, label, count]) => (
@@ -678,7 +746,7 @@ export function InventoryProductShow() {
                       unitFilter === value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground hover:bg-muted/60",
                     ].join(" ")}
                   >
-                    {label} {count}
+                    {label}{productIsActive ? " " + count : ""}
                   </button>
                 ))}
               </div>
@@ -709,6 +777,8 @@ export function InventoryProductShow() {
               productId={product.barang_id}
               unitMediaById={unitMediaById}
               productPhoto={cover?.url}
+              showUnitCounts={productIsActive}
+              allowAddUnit={productIsActive}
               />
             </>
           ) : (
@@ -724,7 +794,9 @@ export function InventoryProductShow() {
           {!units.isPending && !units.error && (units.data?.total ?? 0) > 0 ? (
             <div className="flex flex-col gap-3 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-muted-foreground">
-                Menampilkan {(safeUnitPage - 1) * unitPageSize + 1}–{Math.min(safeUnitPage * unitPageSize, units.data!.total)} dari {units.data!.total} unit
+                {productIsActive
+                  ? "Menampilkan " + ((safeUnitPage - 1) * unitPageSize + 1) + "–" + Math.min(safeUnitPage * unitPageSize, units.data!.total) + " dari " + units.data!.total + " unit"
+                  : "Menampilkan unit tersimpan " + ((safeUnitPage - 1) * unitPageSize + 1) + "–" + Math.min(safeUnitPage * unitPageSize, units.data!.total)}
               </p>
               <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 sm:flex">
                 <Select value={String(unitPageSize)} onValueChange={(value) => { setUnitPageSize(Number(value)); setUnitPage(1); }}>

@@ -9,16 +9,21 @@ export async function listNotifications(
   usahaId: string,
   adminId: string,
   limit = 20,
+  page = 1,
+  includeTotalCount = false,
 ): Promise<NotificationListResult> {
-  const safeLimit = Math.min(Math.max(limit, 1), 100);
+  const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 100);
+  const safePage = Math.max(1, Math.floor(page));
+  const start = (safePage - 1) * safeLimit;
+  const end = start + safeLimit - 1;
   const [rowsResult, unreadResult] = await Promise.all([
     supabase
       .from("pemberitahuan")
-      .select(SELECT)
+      .select(SELECT, includeTotalCount ? { count: "exact" } : undefined)
       .eq("usaha_id", usahaId)
       .eq("penerima_akun_admin_id", adminId)
       .order("created_at", { ascending: false })
-      .limit(safeLimit),
+      .range(start, end),
     supabase
       .from("pemberitahuan")
       .select("pemberitahuan_id", { count: "exact", head: true })
@@ -41,6 +46,7 @@ export async function listNotifications(
   );
 
   return {
+    totalCount: rowsResult.count ?? rows.length,
     items: displayRows.map((item) => {
       const source = revalidationById.get(item.pemberitahuan_id);
       return {

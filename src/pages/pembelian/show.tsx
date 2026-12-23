@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ArrowLeft, Check, Edit3, Info, MoreVertical, ShoppingBag } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Edit3, Info, ShoppingBag } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 
@@ -14,12 +14,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   getPemasokContext,
   getPurchase,
-  getProcurementCapabilities,
   formatProcurementDate,
   formatProcurementDateTime,
   formatPurchaseMoney,
   purchaseStatusLabel,
-  purchaseStatusVariant,
   type PurchaseLineItem,
 } from "@/features/pemasok";
 import { paths } from "@/routes/paths";
@@ -52,7 +50,6 @@ export function PurchaseShow() {
   }
 
   const item = purchase.data;
-  const capabilities = getProcurementCapabilities();
   const pendingInventoryUnits = item.lines.reduce((sum, line) => sum + Math.max(0, Number(line.remaining_unit_count ?? 0)), 0);
   const quantityReviewCount = item.lines.filter((line) => line.quantity_needs_review).length;
   const hasRegisteredUnits = item.lines.some((line) => Number(line.registered_unit_count ?? 0) > 0);
@@ -93,29 +90,34 @@ export function PurchaseShow() {
 
   return (
     <div className="space-y-4 pb-24 lg:space-y-5 lg:pb-10">
-      <header className="flex items-start gap-2">
-        <Button asChild variant="ghost" size="icon" className="-ml-2 rounded-xl" aria-label="Kembali ke pembelian"><Link to={paths.pembelian}><ArrowLeft /></Link></Button>
+      <header className="flex min-w-0 items-center gap-2.5">
+        <Button asChild variant="outline" size="icon" className="size-9 shrink-0 rounded-xl" aria-label="Kembali ke pembelian"><Link to={paths.pembelian}><ArrowLeft className="size-4" /></Link></Button>
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-muted-foreground">Pembelian</p>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <h1 className="text-[22px] font-bold tracking-tight">{item.nomor_pembelian}</h1>
-            <Badge variant={purchaseStatusVariant()} className="rounded-full bg-amber-50 text-amber-700 hover:bg-amber-50">{purchaseStatusLabel(item.status)}</Badge>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">{item.status === "draft" ? "Draft pengadaan · stok dan kas belum berubah." : "Pembelian selesai · hasil penerimaan barang dan HPP tercatat otomatis."}</p>
+          <p className="text-[10px] text-muted-foreground">Pembelian</p>
+          <h1 className="truncate text-[20px] font-bold leading-6 tracking-tight sm:text-[23px]">{item.nomor_pembelian}</h1>
         </div>
-        <Button variant="ghost" size="icon" className="rounded-xl" aria-label="Menu pembelian"><MoreVertical /></Button>
+        <Badge variant="outline" className={["shrink-0 rounded-full text-[10px]", item.status === "completed" ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground" : item.status === "cancelled" ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground" : "border-amber-200 bg-amber-50 text-amber-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground"].join(" ")}>{purchaseStatusLabel(item.status)}</Badge>
       </header>
 
-      <Card className="rounded-2xl shadow-sm">
-        <CardContent className="flex items-center gap-3 p-4">
-          <div className="grid size-12 place-items-center rounded-full bg-muted"><ShoppingBag className="size-5 text-muted-foreground" /></div>
-          <div className="min-w-0 flex-1"><p className="font-semibold">{item.nomor_pembelian}</p><p className="mt-1 text-xs text-muted-foreground">{item.pemasok_nama ?? "Pemasok tidak dicatat"} · {formatProcurementDate(item.tanggal_pembelian)}</p></div>
-          {item.status === "draft" ? <div className="flex flex-wrap items-center gap-2"><Button asChild variant="outline" size="sm" className="rounded-xl"><Link to={paths.keuangan + "/pengeluaran/create?sourceType=purchase&sourceId=" + encodeURIComponent(item.pembelian_id)}>Catat Pengeluaran</Link></Button>{hasRegisteredUnits ? <span className="text-xs text-muted-foreground">Detail dikunci karena unit sudah terdaftar.</span> : <Button asChild size="sm" className="rounded-xl"><Link to={paths.pembelian + "/" + item.pembelian_id + "/edit"}><Edit3 />Ubah Draf</Link></Button>}</div> : null}
+      <Card className="rounded-2xl border-border/70 shadow-none">
+        <CardContent className="space-y-2.5 p-3">
+          <div className="flex items-center gap-2.5">
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><ShoppingBag className="size-4" /></div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[12px] font-semibold">{item.pemasok_nama ?? "Pemasok tidak dicatat"}</p>
+              <p className="mt-0.5 text-[10px] text-muted-foreground">{formatProcurementDate(item.tanggal_pembelian)} · {item.line_count} item</p>
+            </div>
+            <div className="text-right"><p className="text-[9px] text-muted-foreground">Total</p><p className="text-[13px] font-bold tabular-nums">{formatPurchaseMoney(item.total_amount, item.currency_code)}</p></div>
+          </div>
+          {item.status === "draft" ? <div className="flex flex-wrap gap-1.5 border-t border-border/60 pt-2">
+            <Button asChild variant="outline" size="sm" className="h-8 rounded-lg px-2.5 text-[10px]"><Link to={paths.keuangan + "/pengeluaran/create?sourceType=purchase&sourceId=" + encodeURIComponent(item.pembelian_id)}>Catat Pengeluaran</Link></Button>
+            {hasRegisteredUnits ? <span className="self-center text-[9px] text-muted-foreground">Detail terkunci karena unit sudah didaftarkan.</span> : <Button asChild size="sm" className="h-8 rounded-lg px-2.5 text-[10px]"><Link to={paths.pembelian + "/" + item.pembelian_id + "/edit"}><Edit3 className="size-3.5" />Ubah Draf</Link></Button>}
+          </div> : null}
         </CardContent>
       </Card>
 
       {pendingInventoryUnits > 0 || quantityReviewCount > 0 ? (
-        <Alert className="border-amber-300 bg-amber-50/70 text-amber-950">
+        <Alert className="border-amber-300/70 bg-amber-500/[0.08] text-amber-950 dark:text-amber-100">
           <AlertCircle className="size-4" />
           <AlertTitle>Barang belum lengkap di inventaris</AlertTitle>
           <AlertDescription>
@@ -125,36 +127,37 @@ export function PurchaseShow() {
           </AlertDescription>
         </Alert>
       ) : null}
-      {inventoryFeedback ? <Alert className="border-emerald-200 bg-emerald-50/70"><Check className="size-4 text-emerald-700" /><AlertTitle>Inventaris diperbarui</AlertTitle><AlertDescription>{inventoryFeedback}</AlertDescription></Alert> : null}
+      {inventoryFeedback ? <Alert className="border-emerald-200 bg-emerald-50/70 dark:border-border/70 dark:bg-muted/35"><Check className="size-4 text-emerald-700 dark:text-primary" /><AlertTitle>Inventaris diperbarui</AlertTitle><AlertDescription>{inventoryFeedback}</AlertDescription></Alert> : null}
       {inventoryError ? <Alert variant="destructive"><AlertCircle className="size-4" /><AlertTitle>Unit belum seluruhnya didaftarkan</AlertTitle><AlertDescription>{inventoryError}</AlertDescription></Alert> : null}
 
-      <Tabs defaultValue="summary" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-2 rounded-xl">
+      <Tabs defaultValue="summary" className="space-y-3">
+        <TabsList className="grid w-full grid-cols-2 rounded-xl border border-border/70 bg-muted/40 p-1">
           <TabsTrigger value="summary">Ringkasan</TabsTrigger>
           <TabsTrigger value="items">Item</TabsTrigger>
         </TabsList>
 
         <TabsContent value="summary" className="space-y-3">
-          <Card className="rounded-2xl shadow-sm">
-            <CardHeader><CardTitle className="text-base">Ringkasan Pembelian</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
-              <InfoRow label="Pemasok" value={item.pemasok_nama ?? "Tidak dicatat"} />
-              <InfoRow label="Tanggal" value={formatProcurementDate(item.tanggal_pembelian)} />
-              <InfoRow label="Catatan" value={item.catatan ?? "-"} />
-              <div className="border-t pt-4">
-                <p className="text-xs text-muted-foreground">Total</p>
-                <p className="mt-1 text-[28px] font-bold tracking-tight">{formatPurchaseMoney(item.total_amount, item.currency_code)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">({item.line_count} item)</p>
+          <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+            <CardHeader className="border-b border-border/60 px-3.5 py-3"><CardTitle className="text-[13px]">Ringkasan Pembelian</CardTitle></CardHeader>
+            <CardContent className="space-y-3 p-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <InfoRow label="Pemasok" value={item.pemasok_nama ?? "Tidak dicatat"} />
+                <InfoRow label="Tanggal" value={formatProcurementDate(item.tanggal_pembelian)} />
+              </div>
+              {item.catatan ? <InfoRow label="Catatan" value={item.catatan} /> : null}
+              <div className="rounded-xl bg-primary/[0.055] px-3 py-2.5">
+                <p className="text-[9px] text-muted-foreground">Total pembelian · {item.line_count} item</p>
+                <p className="mt-0.5 text-[23px] font-bold tracking-tight tabular-nums">{formatPurchaseMoney(item.total_amount, item.currency_code)}</p>
               </div>
             </CardContent>
           </Card>
 
-          <Alert><Info /><AlertTitle>{item.status === "draft" ? "Receiving menunggu penyelesaian" : "Penerimaan dan HPP otomatis"}</AlertTitle><AlertDescription>{item.status === "draft" ? "Setelah pembelian dibayar dan diselesaikan, backend menerima stok sesuai mode katalog, memperbarui HPP, dan mencatat pengeluaran pada akun uang yang dipilih." : "Penerimaan stok, riwayat inventaris, biaya perolehan, dan pembaruan HPP dijalankan bersama penyelesaian pembelian. Akun uang tetap mencatat arus kas keluar aktual."} {capabilities.reason}</AlertDescription></Alert>
+          <Alert className="py-2.5"><Info className="size-4" /><AlertTitle className="text-xs">{item.status === "draft" ? "Menunggu pembayaran dan penerimaan" : "Pembelian telah diterima"}</AlertTitle><AlertDescription className="text-[10px] leading-4">{item.status === "draft" ? "Selesaikan pembelian untuk mencatat pembayaran dan memproses barang sesuai pengaturan stok katalog." : "Penerimaan barang, inventaris, dan pembaruan HPP sudah diproses bersama penyelesaian pembelian."}</AlertDescription></Alert>
 
           {(item.receiving?.state ?? "not_received") === "received" ? (
-            <Card className="rounded-2xl shadow-sm">
-              <CardHeader className="pb-2"><CardTitle className="text-base">Bukti Penerimaan</CardTitle><p className="text-xs text-muted-foreground">Referensi receiving yang dibuat otomatis saat pembelian diselesaikan.</p></CardHeader>
-              <CardContent className="space-y-3">
+            <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+              <CardHeader className="border-b border-border/60 px-3.5 py-3"><CardTitle className="text-[13px]">Bukti Penerimaan</CardTitle></CardHeader>
+              <CardContent className="space-y-2.5 p-3">
                 <div className="grid grid-cols-2 gap-2">
                   <div className="rounded-xl bg-muted/35 p-3"><p className="text-[10px] text-muted-foreground">Nomor penerimaan</p><p className="mt-1 text-sm font-bold">{item.receiving.nomor_penerimaan ?? "-"}</p></div>
                   <div className="rounded-xl bg-muted/35 p-3"><p className="text-[10px] text-muted-foreground">Waktu diterima</p><p className="mt-1 text-sm font-semibold">{item.receiving.received_at ? formatProcurementDateTime(item.receiving.received_at) : "-"}</p></div>
@@ -187,26 +190,26 @@ export function PurchaseShow() {
         </TabsContent>
 
         <TabsContent value="items" className="space-y-3">
-          <Card className="rounded-2xl shadow-sm">
-            <CardHeader><CardTitle className="text-base">Daftar Item</CardTitle><p className="text-sm text-muted-foreground">Harga pada detail ini adalah harga beli, bukan harga sewa.</p></CardHeader>
-            <CardContent className="space-y-3">
+          <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+            <CardHeader className="border-b border-border/60 px-3.5 py-3"><CardTitle className="text-[13px]">Daftar Item</CardTitle></CardHeader>
+            <CardContent className="space-y-2.5 p-3">
               {item.lines.length === 0 ? (
                 <div className="flex min-h-44 flex-col items-center justify-center gap-2 text-center"><ShoppingBag className="size-7 text-muted-foreground" /><p className="font-semibold">Belum ada item</p><p className="text-sm text-muted-foreground">Draft ini belum memiliki line item.</p></div>
               ) : (
                 <>
                   <div className="space-y-3 md:hidden">
                     {item.lines.map((line) => (
-                      <div key={line.detail_pembelian_id} className="rounded-2xl border p-4">
+                      <div key={line.detail_pembelian_id} className="rounded-xl border border-border/70 p-3">
                         <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0"><p className="font-semibold">{line.barang_nama ?? "Barang tidak ditemukan"}</p><p className="mt-1 text-sm text-muted-foreground">{line.varian_nama ?? "Tanpa varian"}</p></div>
-                          <p className="shrink-0 text-sm font-bold">{formatPurchaseMoney(line.subtotal, item.currency_code)}</p>
+                          <div className="min-w-0"><p className="text-[12px] font-semibold">{line.barang_nama ?? "Barang tidak ditemukan"}</p><p className="mt-0.5 text-[10px] text-muted-foreground">{line.varian_nama ?? "Tanpa varian"}</p></div>
+                          <p className="shrink-0 text-[12px] font-bold">{formatPurchaseMoney(line.subtotal, item.currency_code)}</p>
                         </div>
-                        <div className="mt-3 grid grid-cols-2 gap-3 border-t pt-3 text-sm">
+                        <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-2.5 text-xs">
                           <div><p className="text-xs text-muted-foreground">Jumlah</p><p className="mt-1 font-medium">{line.jumlah}</p></div>
                           <div><p className="text-xs text-muted-foreground">Harga / unit</p><p className="mt-1 font-medium">{formatPurchaseMoney(line.unit_price, item.currency_code)}</p></div>
                         </div>
                         <InventoryProgressControl line={line} purchaseStatus={item.status} loading={registeringLineId === line.detail_pembelian_id} disabled={registeringLineId !== null} onRegister={() => void registerRemainingUnits(line)} />
-                        {line.deskripsi ? <p className="mt-3 text-sm leading-6 text-muted-foreground">{line.deskripsi}</p> : null}
+                        {line.deskripsi ? <p className="mt-2 text-[10px] leading-4 text-muted-foreground">{line.deskripsi}</p> : null}
                       </div>
                     ))}
                   </div>
@@ -238,7 +241,7 @@ export function PurchaseShow() {
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
-  return <div><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 break-words text-sm font-medium whitespace-pre-wrap">{value}</p></div>;
+  return <div className="min-w-0"><p className="text-[9px] text-muted-foreground">{label}</p><p className="mt-0.5 break-words text-[11px] font-semibold whitespace-pre-wrap">{value}</p></div>;
 }
 
 
@@ -266,10 +269,10 @@ function InventoryProgressControl({
       <div className="mt-3 space-y-2 rounded-xl border bg-muted/20 p-3">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-semibold">Unit fisik</p>
-          <Badge variant="outline" className="rounded-full border-emerald-200 bg-emerald-50 text-emerald-800">{registered}/{wholeQuantity} unit diterima</Badge>
+          <Badge variant="outline" className="rounded-full border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground">{registered}/{wholeQuantity} unit diterima</Badge>
         </div>
         <p className="text-xs leading-5 text-muted-foreground">
-          Unit dibuat otomatis dengan kode inventaris, biaya perolehan per unit, dan tautan ke detail pembelian. Unit tersedia untuk POS sesuai status unit serta komitmen rental.
+          Unit fisik dibuat otomatis dan terhubung ke pembelian ini. Status unit menentukan kapan barang siap digunakan.
         </p>
         {registered < wholeQuantity ? <p className="text-xs font-medium text-amber-700">Penerimaan unit belum lengkap. Periksa detail receiving sebelum digunakan.</p> : null}
       </div>
@@ -281,10 +284,10 @@ function InventoryProgressControl({
       <div className="mt-3 space-y-2 rounded-xl border bg-muted/20 p-3">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-semibold">Stok kuantitas</p>
-          <Badge variant="outline" className="rounded-full border-emerald-200 bg-emerald-50 text-emerald-800">{received} unit diterima</Badge>
+          <Badge variant="outline" className="rounded-full border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground">{received} unit diterima</Badge>
         </div>
         <p className="text-xs leading-5 text-muted-foreground">
-          Stok penjualan dan mutasi penerimaan diperbarui otomatis. HPP rata-rata tertimbang disimpan untuk transaksi POS berikutnya.
+          Jumlah stok dan HPP diperbarui otomatis saat barang diterima.
         </p>
       </div>
     );
@@ -298,7 +301,7 @@ function InventoryProgressControl({
           <Badge variant="outline" className="rounded-full">HPP diperbarui</Badge>
         </div>
         <p className="text-xs leading-5 text-muted-foreground">
-          Biaya pembelian menjadi HPP referensi POS. Penjualan tidak membuat atau mengurangi saldo stok. Cocok untuk isi ulang gas ketika tabung tidak ikut dijual.
+          Tidak membuat saldo stok. Biaya pembelian menjadi HPP acuan penjualan.
         </p>
       </div>
     );
@@ -308,7 +311,7 @@ function InventoryProgressControl({
     return (
       <div className="mt-3 rounded-xl border border-dashed bg-muted/20 p-3">
         <p className="text-xs font-semibold">Menunggu pembayaran dan receiving</p>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">Setelah pembelian diselesaikan, sistem membaca mode katalog dan menerima barang secara otomatis.</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">Selesaikan pembelian agar barang diproses sesuai pengaturan stok katalog.</p>
       </div>
     );
   }
@@ -321,7 +324,7 @@ function InventoryProgressControl({
         <p className="text-xs font-semibold">Receiving pembelian lama</p>
         <Badge variant="outline" className={remaining > 0 || line.quantity_needs_review
           ? "rounded-full border-amber-300 bg-amber-50 text-amber-800"
-          : "rounded-full border-emerald-200 bg-emerald-50 text-emerald-800"}>
+          : "rounded-full border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground"}>
           {registered}/{wholeQuantity} unit
         </Badge>
       </div>
@@ -338,7 +341,7 @@ function InventoryProgressControl({
           </Button>
         </>
       ) : (
-        <p className="text-xs leading-5 text-emerald-700">Unit historis yang tercatat sudah terhubung dengan inventaris.</p>
+        <p className="text-xs leading-5 text-emerald-700 dark:text-primary">Unit historis yang tercatat sudah terhubung dengan inventaris.</p>
       )}
     </div>
   );

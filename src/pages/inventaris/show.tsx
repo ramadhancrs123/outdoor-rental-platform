@@ -1,7 +1,7 @@
 import { createClientId } from "@/lib/client-id";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Ban, Boxes, Check, CircleAlert, Clock3, FileText, History, ImagePlus, MapPin, PackageCheck, QrCode, RefreshCw, Settings2, Star, Tag, Trash2, TriangleAlert, Wrench } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +29,8 @@ import {
   listInventoryLocations,
   listInventoryProductOverview,
   listInventoryUnitMedia,
+  inventoryUnitDisplayLabel,
+  listInventoryVariants,
   markInventoryUnitReady,
   removeInventoryUnitMedia,
   setInventoryUnitMediaCover,
@@ -73,6 +75,7 @@ export function InventoryShow() {
   const [unknownReconciling, setUnknownReconciling] = useState(false);
   const [detailTab, setDetailTab] = useState<"info" | "actions" | "history">("info");
   const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
   const [conflictReason, setConflictReason] = useState("");
   const moveCommandRef = useRef<string | null>(null);
   const readyCommandRef = useRef<string | null>(null);
@@ -118,7 +121,25 @@ export function InventoryShow() {
     enabled: Boolean(context.data?.usahaId && detail.data?.unit.barang_id),
     staleTime: 30_000,
   });
-
+  const variants = useQuery({
+    queryKey: ["inventaris", "variants", context.data?.usahaId],
+    queryFn: () => listInventoryVariants(context.data!.usahaId),
+    enabled: Boolean(context.data?.usahaId && detail.data?.unit.varian_barang_id),
+    staleTime: 60_000,
+  });
+  const photoCandidates = [
+    ...(unitMedia.data ?? [])
+      .filter((media) => media.signed_url)
+      .map((media) => ({ url: media.signed_url as string, label: "Foto fisik unit" })),
+    ...(variants.data ?? [])
+      .find((variant) => variant.varian_barang_id === detail.data?.unit.varian_barang_id)
+      ?.media?.map((media) => ({ url: media.url, label: "Foto varian" })) ?? [],
+    ...(productOverview.data ?? [])
+      .filter((product) => product.barang_id === detail.data?.unit.barang_id && product.cover_url)
+      .map((product) => ({ url: product.cover_url as string, label: "Foto barang" })),
+  ].filter((photo, index, all) => all.findIndex((candidate) => candidate.url === photo.url) === index);
+  const photoCandidateKey = photoCandidates.map((photo) => photo.url).join("|");
+  useEffect(() => { setPhotoIndex(0); }, [id, photoCandidateKey]);
 
   const moveMutation = useMutation({
     mutationFn: async () => {
@@ -248,6 +269,7 @@ export function InventoryShow() {
     mutationFn: async () => {
       if (!context.data || !id || !detail.data?.unit.updated_at) throw new Error("Status unit terbaru belum tersedia.");
       if (unit.status === "rented") throw new Error("Unit sedang disewa dan status operasional tidak dapat diubah dari sini.");
+      if (unit.status === "sold") throw new Error("Unit sudah terjual dan tidak dapat diaktifkan kembali dari Inventaris.");
       return setInventoryUnitOperationalStatus(
         context.data.usahaId,
         id,
@@ -275,8 +297,8 @@ export function InventoryShow() {
             ? "Unit ditandai Hilang. Unit tidak lagi dapat dipilih untuk penyewaan baru."
             : "Unit ditandai Rusak. Unit tidak lagi dapat dipilih untuk penyewaan baru dan dapat ditindaklanjuti melalui Perawatan.",
       );
-      await queryClient.invalidateQueries({ queryKey: ["inventaris", "unit", context.data?.usahaId, id] });
-      await queryClient.invalidateQueries({ queryKey: ["inventaris", "units"] });
+      await queryClient.invalidateQueries({ queryKey: ["inventaris"] });
+      await queryClient.invalidateQueries({ queryKey: ["akasha-smart-booking"] });
       await queryClient.invalidateQueries({ queryKey: ["penyewaan"] });
     },
     onError: (error) => {
@@ -378,15 +400,19 @@ export function InventoryShow() {
 
   const unit = detail.data.unit;
   const history = detail.data.history;
+  const latestDeactivation = history.find((event) => event.jenis_kejadian.toLowerCase() === "unit_deactivated") ?? null;
+  const latestDeactivationReason =
+    typeof latestDeactivation?.metadata?.catatan === "string"
+      ? latestDeactivation.metadata.catatan
+      : latestDeactivation?.catatan ?? "Unit disimpan sebagai arsip dan tidak dapat dipilih untuk penyewaan.";
   const capabilities = getInventoryStateCapabilities();
-  const primaryUnitPhoto = (unitMedia.data ?? []).find((media) => media.is_cover) ?? (unitMedia.data ?? [])[0] ?? null;
-  const productCover = productOverview.data?.find((product) => product.barang_id === unit.barang_id)?.cover_url ?? null;
+  const activePhoto = photoCandidates[photoIndex] ?? null;
   const activeLocations = (locations.data ?? []).filter((location) => location.status === "active");
   const selectedLocation = activeLocations.find((location) => location.lokasi_id === moveTarget);
 
   const canMarkReady =
     capabilities.mutation &&
-    !["ready", "rented", "lost", "inactive", "inspection_pending", "maintenance", "damaged"].includes(unit.status);
+    !["ready", "rented", "lost", "inactive", "sold", "inspection_pending", "maintenance", "damaged"].includes(unit.status);
   const latestMaintenance = operational.data?.latestMaintenance ?? null;
   const maintenanceActionLabel =
     latestMaintenance?.status === "completed"
@@ -407,10 +433,11 @@ export function InventoryShow() {
           </Button>
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">Detail Unit Barang</p>
-            <h1 className="truncate text-[20px] font-bold leading-6 tracking-tight">{unit.kode_unit}</h1>
+            <h1 className="truncate text-[20px] font-bold leading-6 tracking-tight">{inventoryUnitDisplayLabel(unit.kode_unit)}</h1>
             <p className="truncate text-sm text-muted-foreground">
               {unit.barang?.nama ?? "Barang tidak ditemukan"}{unit.varian?.nama ? " · " + unit.varian.nama : ""}
             </p>
+            <p className="truncate font-mono text-[10px] text-muted-foreground">Kode unit: {unit.kode_unit}</p>
           </div>
         </div>
         <Button
@@ -431,26 +458,22 @@ export function InventoryShow() {
               className="relative size-[82px] shrink-0 overflow-hidden rounded-2xl border border-primary/10 bg-primary/[0.045] text-primary sm:size-24"
               aria-label={"Foto " + (unit.kode_unit)}
             >
-              {primaryUnitPhoto?.signed_url ? (
+              {activePhoto ? (
                 <img
-                  src={primaryUnitPhoto.signed_url}
-                  alt={"Foto " + unit.kode_unit}
+                  src={activePhoto.url}
+                  alt={"Foto " + (unit.barang?.nama ?? "barang")}
                   className="size-full object-cover"
-                />
-              ) : productCover ? (
-                <img
-                  src={productCover}
-                  alt={unit.barang?.nama ?? "Barang"}
-                  className="size-full object-cover"
+                  onError={() => setPhotoIndex((index) => index + 1)}
                 />
               ) : (
-                <div className="grid size-full place-items-center">
-                  <Boxes className="size-9 sm:size-11" aria-hidden="true" />
+                <div className="flex size-full flex-col items-center justify-center gap-1.5 px-2 text-center">
+                  <Boxes className="size-8 sm:size-10" aria-hidden="true" />
+                  <span className="text-[9px] font-medium leading-3 text-muted-foreground">Foto belum tersedia</span>
                 </div>
               )}
-              {!primaryUnitPhoto ? (
+              {activePhoto ? (
                 <span className="absolute inset-x-1.5 bottom-1.5 rounded-full bg-black/55 px-2 py-1 text-center text-[9px] font-medium text-white">
-                  Foto unit belum ada
+                  {activePhoto.label}
                 </span>
               ) : null}
             </div>
@@ -462,7 +485,7 @@ export function InventoryShow() {
                   <h2 className="mt-0.5 truncate text-[18px] font-bold leading-6">
                     {unit.barang?.nama ?? "Barang tidak ditemukan"}
                   </h2>
-                  <p className="mt-0.5 truncate text-sm text-muted-foreground">{unit.kode_unit}</p>
+                  <p className="mt-0.5 truncate text-sm text-muted-foreground">{inventoryUnitDisplayLabel(unit.kode_unit)}</p>
                 </div>
                 <InventoryStatusBadge status={unit.status} />
               </div>
@@ -884,7 +907,7 @@ export function InventoryShow() {
                   Lihat QR Unit
                 </Button>
 
-                {unit.status !== "rented" ? (
+                {!["rented", "sold"].includes(unit.status) ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -908,7 +931,20 @@ export function InventoryShow() {
                 </div>
               ) : null}
 
-              {!["inspection_pending", "maintenance", "rented", "damaged"].includes(unit.status) && !canMarkReady ? (
+              {unit.status === "inactive" ? (
+                <div className="rounded-2xl border border-dashed p-4 text-sm leading-5 text-muted-foreground">
+                  <p className="font-semibold text-foreground">Unit dinonaktifkan · tidak masuk stok aktif</p>
+                  <p className="mt-1">{latestDeactivationReason}</p>
+                  <p className="mt-1">Identitas QR dan riwayat tetap tersimpan.</p>
+                </div>
+              ) : null}
+              {unit.status === "sold" ? (
+                <div className="rounded-2xl border border-dashed p-4 text-sm leading-5 text-muted-foreground">
+                  Unit sudah terjual. Unit tidak masuk stok aktif; identitas QR dan riwayat tetap tersimpan untuk arsip.
+                </div>
+              ) : null}
+
+              {!["inspection_pending", "maintenance", "rented", "damaged", "sold", "inactive"].includes(unit.status) && !canMarkReady ? (
                 <div className="rounded-2xl border border-dashed p-4 text-sm text-muted-foreground">
                   Tidak ada tindakan aman yang tersedia untuk status ini.
                 </div>
@@ -980,6 +1016,8 @@ export function InventoryShow() {
                 <PackageCheck />
                 {readyMutation.isPending ? "Memverifikasi…" : "Verifikasi & Tetapkan Siap Disewakan"}
               </Button>
+            ) : unit.status === "sold" ? (
+              <p className="px-2 py-2 text-center text-xs text-muted-foreground">Unit sudah terjual · tersimpan sebagai arsip</p>
             ) : null}
           </div>
         </div>
@@ -1024,7 +1062,7 @@ export function InventoryShow() {
               <div className="rounded-2xl border bg-muted/20 p-4">
                 <p className="text-xs text-muted-foreground">Unit</p>
                 <div className="mt-2">
-                  <UnitIdentity unit={unit} compact />
+                  <UnitIdentity unit={unit} compact photoUrls={photoCandidates.map((photo) => photo.url)} />
                 </div>
                 <div className="mt-3 flex items-center gap-2 text-sm">
                   <MapPin className="size-4 text-muted-foreground" />
@@ -1150,8 +1188,9 @@ export function InventoryShow() {
           <div className="space-y-4">
             <div className="rounded-2xl border bg-muted/20 p-4">
               <p className="text-xs text-muted-foreground">Unit</p>
-              <p className="mt-1 font-semibold">{unit.kode_unit}</p>
+              <p className="mt-1 font-semibold">{inventoryUnitDisplayLabel(unit.kode_unit)}</p>
               <p className="text-sm text-muted-foreground">{unit.barang?.nama ?? "Barang tidak ditemukan"}</p>
+              <p className="mt-0.5 break-all font-mono text-[10px] text-muted-foreground">Kode: {unit.kode_unit}</p>
             </div>
 
             <div className="grid gap-2">

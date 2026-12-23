@@ -48,6 +48,7 @@ export type RentalListFilters = {
   renterSearch: string;
   page: number;
   pageSize: number;
+  sort: "latest" | "schedule_asc" | "schedule_desc";
 };
 
 export const DEFAULT_RENTAL_LIST_FILTERS: RentalListFilters = {
@@ -57,7 +58,8 @@ export const DEFAULT_RENTAL_LIST_FILTERS: RentalListFilters = {
   dateTo: "",
   renterSearch: "",
   page: 1,
-  pageSize: 20,
+  pageSize: 10,
+  sort: "latest",
 };
 
 export type RenterRentalListItem = {

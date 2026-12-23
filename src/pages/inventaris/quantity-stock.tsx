@@ -81,6 +81,7 @@ function StockMovementHistory({ movements, isPending, error }: {
 export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: string; canMutate: boolean }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [catalogStatus, setCatalogStatus] = useState<"active" | "inactive">("active");
   const [selected, setSelected] = useState<InventoryQuantityStock | null>(null);
   const [nextQuantity, setNextQuantity] = useState("");
   const [reason, setReason] = useState("");
@@ -125,15 +126,25 @@ export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: st
     onError: (error) => toast.error(error instanceof Error ? error.message : "Stok gagal disesuaikan."),
   });
 
-  const filtered = useMemo(() => {
+  const matchingStocks = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("id-ID");
     return (stocks.data ?? []).filter((item) => !term || `${item.barang_nama} ${item.varian_nama ?? ""}`.toLocaleLowerCase("id-ID").includes(term));
   }, [search, stocks.data]);
+  const filtered = useMemo(
+    () => matchingStocks.filter((item) => item.status === catalogStatus),
+    [catalogStatus, matchingStocks],
+  );
+  const activeStocks = useMemo(
+    () => matchingStocks.filter((item) => item.status === "active"),
+    [matchingStocks],
+  );
+  const activeStockCount = (stocks.data ?? []).filter((item) => item.status === "active").length;
+  const inactiveStockCount = (stocks.data ?? []).filter((item) => item.status !== "active").length;
   const totals = useMemo(() => ({
-    withStock: filtered.filter((item) => item.stock_quantity > 0).length,
-    value: filtered.reduce((sum, item) => sum + (item.stock_value ?? 0), 0),
-    unknown: filtered.filter((item) => item.stock_quantity > 0 && item.average_unit_cost == null).length,
-  }), [filtered]);
+    withStock: activeStocks.filter((item) => item.stock_quantity > 0).length,
+    value: activeStocks.reduce((sum, item) => sum + (item.stock_value ?? 0), 0),
+    unknown: activeStocks.filter((item) => item.stock_quantity > 0 && item.average_unit_cost == null).length,
+  }), [activeStocks]);
 
   const openAdjustment = (item: InventoryQuantityStock) => {
     setSelected(item);
@@ -143,10 +154,11 @@ export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: st
 
   return (
     <div className="space-y-4">
+      {catalogStatus === "active" ? (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <div className="rounded-xl bg-primary/[0.06] px-3 py-2.5">
           <p className="text-[11px] font-medium text-muted-foreground">Barang / varian</p>
-          <p className="mt-1 text-lg font-bold tabular-nums">{stocks.data?.length ?? 0}</p>
+          <p className="mt-1 text-lg font-bold tabular-nums">{activeStocks.length}</p>
         </div>
         <div className="rounded-xl bg-primary/[0.06] px-3 py-2.5">
           <p className="text-[11px] font-medium text-muted-foreground">Barang/Varian Bersaldo</p>
@@ -158,10 +170,42 @@ export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: st
           {totals.unknown > 0 ? <p className="mt-0.5 text-[10px] text-amber-700 dark:text-amber-300">Belum lengkap · {totals.unknown} barang/varian belum memiliki harga pokok</p> : <p className="mt-0.5 text-[10px] text-muted-foreground">Harga pokok rata-rata tersedia untuk seluruh stok</p>}
         </div>
       </div>
+      ) : (
+        <p className="rounded-xl border border-dashed px-3 py-2.5 text-xs leading-5 text-muted-foreground">
+          Barang dan varian nonaktif tidak masuk ke KPI maupun total stok aktif. Saldo historis tetap dapat diperiksa di tab ini.
+        </p>
+      )}
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari barang atau varian…" className="h-10 rounded-xl bg-muted/40 pl-9" />
+      </div>
+
+      <div className="flex gap-2 rounded-xl bg-muted/45 p-1" role="tablist" aria-label="Status barang stok jumlah">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={catalogStatus === "active"}
+          onClick={() => setCatalogStatus("active")}
+          className={[
+            "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition",
+            catalogStatus === "active" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+          ].join(" ")}
+        >
+          Aktif <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">{activeStockCount}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={catalogStatus === "inactive"}
+          onClick={() => setCatalogStatus("inactive")}
+          className={[
+            "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition",
+            catalogStatus === "inactive" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+          ].join(" ")}
+        >
+          Nonaktif <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">{inactiveStockCount}</span>
+        </button>
       </div>
 
       {stocks.isPending ? (
@@ -169,7 +213,7 @@ export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: st
       ) : stocks.error ? (
         <Alert variant="destructive"><AlertTitle>Stok jumlah belum dapat dimuat</AlertTitle><AlertDescription className="flex flex-wrap items-center justify-between gap-3"><span>{stocks.error.message}</span><Button size="sm" variant="outline" onClick={() => void stocks.refetch()}><RefreshCw />Coba lagi</Button></AlertDescription></Alert>
       ) : filtered.length === 0 ? (
-        <Card className="rounded-2xl border-dashed shadow-none"><CardContent className="flex min-h-52 flex-col items-center justify-center gap-2 p-6 text-center"><Boxes className="size-8 text-muted-foreground" /><p className="text-sm font-semibold">Belum ada stok jumlah yang tercatat</p><p className="max-w-md text-xs leading-5 text-muted-foreground">Atur pencatatan stok dalam jumlah melalui Katalog untuk mulai mencatat persediaan barang atau varian.</p></CardContent></Card>
+        <Card className="rounded-2xl border-dashed shadow-none"><CardContent className="flex min-h-52 flex-col items-center justify-center gap-2 p-6 text-center"><Boxes className="size-8 text-muted-foreground" /><p className="text-sm font-semibold">{catalogStatus === "inactive" ? "Tidak ada barang atau varian nonaktif" : "Belum ada stok jumlah aktif yang tercatat"}</p><p className="max-w-md text-xs leading-5 text-muted-foreground">{catalogStatus === "inactive" ? "Semua barang dan varian stok jumlah saat ini berstatus aktif." : "Atur pencatatan stok dalam jumlah melalui Katalog untuk mulai mencatat persediaan barang atau varian."}</p></CardContent></Card>
       ) : (
         <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((item) => (
@@ -196,7 +240,7 @@ export function QuantityStockInventoryView({ usahaId, canMutate }: { usahaId: st
                 </div>
                 {item.stock_quantity > 0 && item.average_unit_cost == null ? <p className="text-[10px] leading-4 text-amber-700 dark:text-amber-300">Harga pokok belum lengkap. Periksa nilai pembelian atau modal stok awal.</p> : null}
                 <div className="flex items-center gap-2">
-                  {canMutate ? <Button size="sm" variant="outline" className="h-8 flex-1 rounded-lg text-xs" onClick={() => openAdjustment(item)}><PencilLine className="size-3.5" />Atur stok</Button> : null}
+                  {canMutate && item.status === "active" ? <Button size="sm" variant="outline" className="h-8 flex-1 rounded-lg text-xs" onClick={() => openAdjustment(item)}><PencilLine className="size-3.5" />Atur stok</Button> : null}
                   {item.stok_barang_id ? <Button size="sm" variant="ghost" className="h-8 flex-1 rounded-lg text-xs" onClick={() => setHistoryId(historyId === item.stok_barang_id ? null : item.stok_barang_id)}><History className="size-3.5" />Riwayat</Button> : <span className="flex-1 text-right text-[10px] text-muted-foreground">Belum ada mutasi</span>}
                 </div>
                 {historyId && historyId === item.stok_barang_id ? <StockMovementHistory movements={history.data ?? []} isPending={history.isPending} error={history.error instanceof Error ? history.error : null} /> : null}

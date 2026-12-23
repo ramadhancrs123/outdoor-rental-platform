@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const operationalMock = vi.hoisted(() => ({
   getOperationalReturnWorkspace: vi.fn(),
+  getOperationalReturnUnitPresentation: vi.fn(),
   processOperationalUnitReturns: vi.fn(),
 }));
 
@@ -14,6 +15,7 @@ vi.mock("react-router", () => ({
 
 vi.mock("@/features/penyewaan", () => ({
   formatRentalDateTime: (value: string | null | undefined) => value ?? "-",
+  formatRentalMoney: (value: number) => "Rp " + value.toLocaleString("id-ID"),
 }));
 
 import { RentalOperationalWorkspace } from "@/components/penyewaan/rental-operational-workspace";
@@ -47,8 +49,8 @@ const unit = (id: string, code: string) => ({
   unit_barang_id: id,
   kode_unit: code,
   barang_id: "barang-1",
-  barang_nama: "Tenda Dome 4P",
-  varian_barang_id: null,
+  barang_nama: "Tenda Dome",
+  varian_barang_id: "variant-1",
   unit_status: "rented",
   kondisi_ringkas: null,
   assignment: { penetapan_unit_id: "assign-" + id, detail_penyewaan_id: "detail-1", komponen_penyewaan_id: null, status: "assigned" },
@@ -105,16 +107,18 @@ function renderWorkspace() {
   );
 }
 
-function getUnitCard(code: string) {
-  const heading = screen.getByText(code + " · Tenda Dome 4P");
-  const card = heading.closest("div.rounded-2xl.border");
-  if (!card) throw new Error("Unit card tidak ditemukan: " + code);
-  return within(card as HTMLElement);
+function getUnitCard(unitId: string) {
+  const card = screen.getAllByTestId("operational-unit-card")
+    .find((element) => element.getAttribute("data-unit-id") === unitId);
+  if (!card) throw new Error("Unit card tidak ditemukan: " + unitId);
+  return within(card);
 }
 
 describe("Rental operational workspace", () => {
   beforeEach(() => {
     operationalMock.getOperationalReturnWorkspace.mockReset();
+    operationalMock.getOperationalReturnUnitPresentation.mockReset();
+    operationalMock.getOperationalReturnUnitPresentation.mockResolvedValue({});
     operationalMock.processOperationalUnitReturns.mockReset();
     operationalMock.getOperationalReturnWorkspace.mockResolvedValue({
       ...baseWorkspace,
@@ -128,11 +132,25 @@ describe("Rental operational workspace", () => {
   });
 
   it("requires an explicit condition for every unit before the common action can run", async () => {
+    operationalMock.getOperationalReturnUnitPresentation.mockResolvedValue({
+      "unit-a": {
+        barang_nama: "Tenda Dome",
+        varian_nama: "4P",
+        photo_url: "https://media.example.test/tenda-dome.webp",
+      },
+    });
     renderWorkspace();
-    await screen.findByText("TD4P-001 · Tenda Dome 4P");
+    await screen.findAllByTestId("operational-unit-card");
 
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
-    const firstPicker = getUnitCard("TD4P-001").getByRole("button", { name: "Pilih kondisi unit" });
+    const firstCard = getUnitCard("unit-a");
+    expect(await firstCard.findByText("Tenda Dome · 4P")).toBeInTheDocument();
+    expect(await firstCard.findByRole("img", { name: "Tenda Dome · 4P" })).toHaveAttribute(
+      "src",
+      "https://media.example.test/tenda-dome.webp",
+    );
+    expect(firstCard.queryByText("TD4P-001")).not.toBeInTheDocument();
+    const firstPicker = firstCard.getByRole("button", { name: "Pilih kondisi unit" });
     const commonAction = screen.getAllByRole("button", { name: "Pilih kondisi unit" }).at(-1)!;
     expect(commonAction).toBeDisabled();
 
@@ -140,7 +158,7 @@ describe("Rental operational workspace", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(5);
     fireEvent.click(screen.getByRole("radio", { name: /Baik:/ }));
 
-    expect(getUnitCard("TD4P-001").getByText("Baik")).toBeInTheDocument();
+    expect(getUnitCard("unit-a").getByText("Baik")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Proses Pengembalian · 1 Unit/ }).at(-1)).toBeEnabled();
     expect(operationalMock.processOperationalUnitReturns).not.toHaveBeenCalled();
   });
@@ -181,13 +199,13 @@ describe("Rental operational workspace", () => {
     });
 
     renderWorkspace();
-    await screen.findByText("TD4P-001 · Tenda Dome 4P");
+    await screen.findAllByTestId("operational-unit-card");
 
-    const firstCard = getUnitCard("TD4P-001");
+    const firstCard = getUnitCard("unit-a");
     fireEvent.click(firstCard.getByRole("button", { name: "Pilih kondisi unit" }));
     fireEvent.click(screen.getByRole("radio", { name: /Baik:/ }));
 
-    const secondCard = getUnitCard("TD4P-002");
+    const secondCard = getUnitCard("unit-b");
     fireEvent.click(secondCard.getByRole("button", { name: "Pilih kondisi unit" }));
     fireEvent.click(screen.getByRole("radio", { name: /Rusak:/ }));
 
@@ -224,9 +242,66 @@ describe("Rental operational workspace", () => {
       expect.objectContaining({ onProgress: expect.any(Function) }),
     );
 
-    await waitFor(() => expect(getUnitCard("TD4P-001").getByText("Siap Disewakan")).toBeInTheDocument());
-    expect(getUnitCard("TD4P-002").getByText("Masuk Perawatan")).toBeInTheDocument();
-    expect(getUnitCard("TD4P-002").getByText(/Perawatan .* planned/)).toBeInTheDocument();
+    await waitFor(() => expect(getUnitCard("unit-a").getByText("Siap Disewakan")).toBeInTheDocument());
+    expect(await screen.findByRole("heading", { name: "Penyewaan Berhasil Diselesaikan" })).toBeInTheDocument();
+    expect(screen.getByText("Ahmad")).toBeInTheDocument();
+    expect(screen.getByText("Total penyewaan")).toBeInTheDocument();
+    expect(screen.getByText("Mulai sewa")).toBeInTheDocument();
+    expect(screen.getByText("Selesai sewa")).toBeInTheDocument();
+    expect(getUnitCard("unit-b").getByText("Masuk Perawatan")).toBeInTheDocument();
+    expect(getUnitCard("unit-b").getByText(/Perawatan .* planned/)).toBeInTheDocument();
+  });
+
+  it("shows the success dialog from the completed command even when the refreshed read model is stale", async () => {
+    const initialState = {
+      ...baseWorkspace,
+      units: [],
+      operational_units: [unit("unit-a", "TD4P-001"), unit("unit-b", "TD4P-002")],
+    } as unknown as OperationalReturnWorkspace;
+    operationalMock.getOperationalReturnWorkspace.mockResolvedValue(initialState);
+    operationalMock.processOperationalUnitReturns.mockResolvedValue({
+      state: "completed",
+      processed: [{ unitBarangId: "unit-a", result: {} }, { unitBarangId: "unit-b", result: {} }],
+    });
+
+    renderWorkspace();
+    await screen.findAllByTestId("operational-unit-card");
+    for (const id of ["unit-a", "unit-b"]) {
+      fireEvent.click(getUnitCard(id).getByRole("button", { name: "Pilih kondisi unit" }));
+      fireEvent.click(screen.getByRole("radio", { name: /Baik:/ }));
+    }
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Selesaikan Sewa/ }).at(-1)!);
+    expect(await screen.findByTestId("rental-completion-dialog", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Penyewaan Berhasil Diselesaikan" })).toBeInTheDocument();
+    expect(screen.getByText("Ahmad")).toBeInTheDocument();
+    expect(screen.getByText("2026-10-01T10:00:00Z")).toBeInTheDocument();
+    expect(screen.getByText("2026-10-03T10:00:00Z")).toBeInTheDocument();
+    expect(screen.getByText("Rp 500.000")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("rental-completion-close"));
+    await waitFor(() => expect(screen.queryByTestId("rental-completion-dialog")).not.toBeInTheDocument());
+  });
+
+  it("does not show the whole-rental success dialog when only part of the outstanding units was processed", async () => {
+    operationalMock.getOperationalReturnWorkspace.mockResolvedValue({
+      ...baseWorkspace,
+      units: [],
+      operational_units: [unit("unit-a", "TD4P-001"), unit("unit-b", "TD4P-002")],
+    } as unknown as OperationalReturnWorkspace);
+    operationalMock.processOperationalUnitReturns.mockResolvedValue({
+      state: "completed",
+      processed: [{ unitBarangId: "unit-a", result: {} }],
+    });
+
+    renderWorkspace();
+    await screen.findAllByTestId("operational-unit-card");
+    fireEvent.click(getUnitCard("unit-a").getByRole("button", { name: "Pilih kondisi unit" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Baik:/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Proses Pengembalian/ }).at(-1)!);
+
+    await waitFor(() => expect(operationalMock.processOperationalUnitReturns).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("rental-completion-dialog")).not.toBeInTheDocument();
   });
 
   it("keeps a failed damaged unit visible and preserves selection after a partial batch", async () => {
@@ -255,17 +330,17 @@ describe("Rental operational workspace", () => {
     });
 
     renderWorkspace();
-    await screen.findByText("TD4P-001 · Tenda Dome 4P");
-    fireEvent.click(getUnitCard("TD4P-001").getByRole("button", { name: "Pilih kondisi unit" }));
+    await screen.findAllByTestId("operational-unit-card");
+    fireEvent.click(getUnitCard("unit-a").getByRole("button", { name: "Pilih kondisi unit" }));
     fireEvent.click(screen.getByRole("radio", { name: /Baik:/ }));
-    fireEvent.click(getUnitCard("TD4P-002").getByRole("button", { name: "Pilih kondisi unit" }));
+    fireEvent.click(getUnitCard("unit-b").getByRole("button", { name: "Pilih kondisi unit" }));
     fireEvent.click(screen.getByRole("radio", { name: /Rusak:/ }));
     fireEvent.click(screen.getAllByRole("button", { name: /Selesaikan Sewa/ }).at(-1)!);
 
     await waitFor(() => expect(screen.getByText(/RPC ERROR: maintenance handoff rejected/)).toBeInTheDocument());
-    expect(getUnitCard("TD4P-001").getByText("Siap Disewakan")).toBeInTheDocument();
-    expect(getUnitCard("TD4P-002").getByText("Belum kembali")).toBeInTheDocument();
-    expect(getUnitCard("TD4P-002").getByText("Kondisi: Rusak")).toBeInTheDocument();
+    expect(getUnitCard("unit-a").getByText("Siap Disewakan")).toBeInTheDocument();
+    expect(getUnitCard("unit-b").getByText("Belum kembali")).toBeInTheDocument();
+    expect(getUnitCard("unit-b").getByText("Kondisi: Rusak")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Selesaikan Sewa/ }).at(-1)).toBeEnabled();
   });
 
@@ -277,13 +352,13 @@ describe("Rental operational workspace", () => {
     });
 
     renderWorkspace();
-    await screen.findByText("PERLENGKAPAN-TRACKING-POLE-001 · Tenda Dome 4P");
+    await screen.findAllByTestId("operational-unit-card");
 
     expect(screen.getByText("Penerimaan unit diblokir")).toBeInTheDocument();
     const blockedAlert = screen.getByRole("alert");
     expect(blockedAlert.textContent?.toLowerCase()).toContain("sistem hanya menerima pengembalian");
     expect(blockedAlert.textContent?.toLowerCase()).toContain("rented");
-    expect(getUnitCard("PERLENGKAPAN-TRACKING-POLE-001").queryByRole("button", { name: "Pilih kondisi unit" })).not.toBeInTheDocument();
+    expect(getUnitCard("unit-ready").queryByRole("button", { name: "Pilih kondisi unit" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tidak ada unit untuk diproses" })).toBeDisabled();
     expect(operationalMock.processOperationalUnitReturns).not.toHaveBeenCalled();
   });
@@ -316,13 +391,13 @@ describe("Rental operational workspace", () => {
     });
 
     renderWorkspace();
-    await screen.findByText("CARRIER-EIGER-005 · Tenda Dome 4P");
-    fireEvent.click(getUnitCard("CARRIER-EIGER-005").getByRole("button", { name: "Pilih kondisi unit" }));
+    await screen.findAllByTestId("operational-unit-card");
+    fireEvent.click(getUnitCard("unit-loss").getByRole("button", { name: "Pilih kondisi unit" }));
     fireEvent.click(screen.getByRole("radio", { name: /Hilang:/ }));
     fireEvent.click(screen.getAllByRole("button", { name: /Selesaikan Sewa/ }).at(-1)!);
 
-    await waitFor(() => expect(getUnitCard("CARRIER-EIGER-005").getByText("Hilang")).toBeInTheDocument());
-    expect(getUnitCard("CARRIER-EIGER-005").getByText("Unit ditandai Hilang dan tidak tersedia untuk penyewaan baru.")).toBeInTheDocument();
-    expect(getUnitCard("CARRIER-EIGER-005").getByText(/Tidak ada pekerjaan Perawatan yang dibuat/)).toBeInTheDocument();
+    await waitFor(() => expect(getUnitCard("unit-loss").getByText("Hilang")).toBeInTheDocument());
+    expect(getUnitCard("unit-loss").getByText("Unit ditandai Hilang dan tidak tersedia untuk penyewaan baru.")).toBeInTheDocument();
+    expect(getUnitCard("unit-loss").getByText(/Tidak ada pekerjaan Perawatan yang dibuat/)).toBeInTheDocument();
   });
 });

@@ -152,15 +152,17 @@ export async function listSuppliers(
   search: string,
   page = 1,
   pageSize = 20,
+  status: "all" | "active" | "inactive" = "all",
 ) {
   const start = Math.max(0, page - 1) * pageSize;
   const end = start + pageSize - 1;
   let query = supabase
     .from("pemasok")
     .select(SUPPLIER_SELECT, { count: "exact" })
-    .eq("usaha_id", usahaId)
-    .order("nama", { ascending: true })
-    .range(start, end);
+    .eq("usaha_id", usahaId);
+
+  if (status !== "all") query = query.eq("status", status);
+  query = query.order("nama", { ascending: true }).range(start, end);
 
   const term = sanitizeProcurementSearch(search);
   if (term) {

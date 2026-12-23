@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import {
   AlertCircle, ArrowLeft, Check, CheckCircle2, Clipboard,
   Clock3, Copy, ExternalLink, FileClock, KeyRound, Loader2, MessageCircle,
-  Package, RefreshCw, ShieldAlert, ShieldCheck, ShoppingBag, UserRound,
+  Package, RefreshCw, ShieldAlert, ShieldCheck, UserRound,
   Warehouse, X,
 } from "lucide-react";
 import { useCurrentUsaha } from "@/app/current-usaha-context";
@@ -21,9 +21,11 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { SmartBookingStatusBadge } from "@/components/reservasi/reservation-ui";
 import { Skeleton } from "@/components/ui/skeleton";
 import { createClientId } from "@/lib/client-id";
 import { paths } from "@/routes/paths";
+import { cn } from "@/lib/utils";
 import {
   applyAkashaSmartBookingItemChange,
   getAkashaSmartBooking,
@@ -36,7 +38,6 @@ import {
 import type {
   AkashaSmartBookingAvailability,
   AkashaSmartBookingChangeRequest,
-  AkashaSmartBookingStatus,
 } from "@/features/akasha-smart-booking/types";
 import { createAkashaPortalLink } from "@/features/akasha-smart-booking/portal-link";
 import {
@@ -70,17 +71,10 @@ type RotatedAccess = {
   expiresAt: string;
 };
 
-const STATUS_LABELS: Record<AkashaSmartBookingStatus, string> = {
-  received: "Menunggu konfirmasi",
-  reviewing: "Menunggu konfirmasi",
-  acknowledged: "Menunggu konfirmasi",
-  customer_action_required: "Menunggu pelanggan",
-  change_requested: "Perubahan diminta",
-  cancellation_pending: "Pembatalan diminta",
-  ready_for_checkout: "Siap diproses",
-  cancelled: "Dibatalkan",
-  expired: "Kedaluwarsa",
-  fulfilled: "Selesai",
+type BookingLinePresentation = {
+  name: string;
+  variant: string | null;
+  imageUrl: string | null;
 };
 
 function formatDate(value: string | null, timezone = "Asia/Jakarta") {
@@ -114,11 +108,83 @@ function formatCurrency(value: number, currencyCode = "IDR") {
   }).format(value);
 }
 
-function statusVariant(status: AkashaSmartBookingStatus): "default" | "secondary" | "outline" | "destructive" {
-  if (status === "received" || status === "change_requested" || status === "cancellation_pending") return "default";
-  if (status === "customer_action_required") return "destructive";
-  if (status === "ready_for_checkout" || status === "fulfilled") return "secondary";
-  return "outline";
+function availabilityTone(status: string): "success" | "warning" | "danger" | "info" | "neutral" {
+  const normalized = status.toLowerCase();
+  if (["ready_now", "all_components_ready_now", "available_now"].includes(normalized)) return "success";
+  if (["shortage", "insufficient_quantity", "currently_unavailable", "unavailable_now", "one_or_more_components_short", "catalog_unavailable", "package_components_unavailable"].includes(normalized)) return "danger";
+  if (["potential_return", "potential_return_may_help", "potential_returns_may_help", "one_or_more_components_need_review"].includes(normalized)) return "warning";
+  if (normalized === "other_variants_available") return "info";
+  return "neutral";
+}
+
+function availabilityBadgeClasses(status: string) {
+  const tone = availabilityTone(status);
+  return {
+    success: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200",
+    warning: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200",
+    danger: "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200",
+    info: "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-900/70 dark:bg-sky-950/40 dark:text-sky-200",
+    neutral: "border-border bg-muted/60 text-muted-foreground",
+  }[tone];
+}
+
+function changeStatusClasses(status: string) {
+  const tone = status === "pending" ? "warning" : status === "applied" || status === "approved" ? "success" : status === "rejected" ? "danger" : "neutral";
+  return {
+    warning: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-200",
+    success: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200",
+    danger: "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/35 dark:text-rose-200",
+    neutral: "border-border bg-muted/60 text-muted-foreground",
+  }[tone];
+}
+
+function actorLabel(actorType: string) {
+  if (actorType === "admin") return "Admin";
+  if (actorType === "customer") return "Pelanggan";
+  if (actorType === "system") return "Sistem";
+  return "Aktivitas";
+}
+
+function timelineLabel(type: string) {
+  const labels: Record<string, string> = {
+    booking_received: "Reservasi diterima",
+    booking_reviewed: "Reservasi ditinjau",
+    booking_acknowledged: "Reservasi diperiksa",
+    booking_confirmed: "Reservasi dikonfirmasi",
+    booking_ready_for_checkout: "Siap diproses",
+    booking_cancelled: "Reservasi dibatalkan",
+    booking_expired: "Reservasi melewati batas waktu",
+    booking_fulfilled: "Reservasi selesai",
+    access_rotated: "Akses pelanggan diperbarui",
+    customer_change_requested: "Pelanggan mengajukan perubahan",
+    change_request_applied: "Perubahan diterapkan",
+    change_request_approved: "Perubahan disetujui",
+    change_request_rejected: "Perubahan ditolak",
+  };
+  return labels[type] ?? type.replaceAll("_", " ");
+}
+
+function BookingItemImage({ src, name }: { src?: string | null; name: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  return (
+    <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-border/70 bg-muted/60 sm:size-16">
+      {src && !failed ? (
+        <img src={src} alt={name} loading="eager" className="size-full object-cover" onError={() => setFailed(true)} />
+      ) : (
+        <Package className="size-6 text-muted-foreground/70" aria-hidden="true" />
+      )}
+    </div>
+  );
+}
+
+function availabilityCount(label: string, value: number | null | undefined) {
+  return (
+    <div className="min-w-0 rounded-lg bg-muted/45 px-2 py-1.5">
+      <p className="truncate text-[9px] text-muted-foreground">{label}</p>
+      <p className="mt-0.5 text-xs font-semibold tabular-nums">{value == null ? "—" : value}</p>
+    </div>
+  );
 }
 
 function changeTypeLabel(type: string) {
@@ -161,30 +227,24 @@ function targetKey(item: ProposedTarget) {
 
 function availabilityLabel(status: string) {
   const labels: Record<string, string> = {
-    available_now: "Terlihat tersedia saat ini",
-    ready_now: "Terlihat tersedia saat ini",
-    insufficient_quantity: "Jumlah belum mencukupi saat ini",
-    currently_unavailable: "Belum tersedia saat ini",
-    unavailable_now: "Belum tersedia saat ini",
-    potential_return: "Ada potensi pengembalian",
-    potential_return_may_help: "Bergantung pada pengembalian",
-    potential_returns_may_help: "Bergantung pada pengembalian",
-    other_variants_available: "Varian lain terlihat tersedia",
-    all_components_ready_now: "Komponen terlihat siap",
-    one_or_more_components_need_review: "Sebagian barang perlu diperiksa",
-    one_or_more_components_short: "Ada komponen belum mencukupi",
-    shortage: "Jumlah belum mencukupi",
-    catalog_unavailable: "Item tidak lagi tersedia di katalog",
-    package_components_unavailable: "Komponen paket belum dipastikan",
-    unknown: "Perlu diperiksa pengelola",
+    available_now: "Tersedia saat ini",
+    ready_now: "Tersedia saat ini",
+    insufficient_quantity: "Stok kurang",
+    currently_unavailable: "Belum tersedia",
+    unavailable_now: "Belum tersedia",
+    potential_return: "Menunggu pengembalian",
+    potential_return_may_help: "Menunggu pengembalian",
+    potential_returns_may_help: "Menunggu pengembalian",
+    other_variants_available: "Varian alternatif tersedia",
+    all_components_ready_now: "Semua komponen siap",
+    one_or_more_components_need_review: "Perlu pemeriksaan",
+    one_or_more_components_short: "Komponen kurang",
+    shortage: "Stok kurang",
+    catalog_unavailable: "Tidak tersedia di katalog",
+    package_components_unavailable: "Komponen belum dipastikan",
+    unknown: "Perlu diperiksa",
   };
-  return labels[status] ?? "Perlu diperiksa pengelola";
-}
-
-function availabilityVariant(status: string): "secondary" | "outline" | "destructive" {
-  if (["ready_now", "all_components_ready_now", "available_now"].includes(status)) return "secondary";
-  if (["shortage", "insufficient_quantity", "currently_unavailable", "unavailable_now", "one_or_more_components_short", "catalog_unavailable", "package_components_unavailable"].includes(status)) return "destructive";
-  return "outline";
+  return labels[status] ?? "Perlu diperiksa";
 }
 
 function targetName(target: ProposedTarget, map: Map<string, CatalogTarget>) {
@@ -246,6 +306,76 @@ export function AkashaSmartBookingShow() {
     queryFn: () => getAkashaSmartBooking(id),
     staleTime: 10_000,
     refetchInterval: 30_000,
+  });
+
+  const bookingImages = useQuery({
+    queryKey: ["akasha-smart-booking", "detail-presentation", booking.data?.usaha_id, booking.data?.lines.map((line) => line.line_id)],
+    enabled: Boolean(booking.data?.usaha_id && booking.data.lines.length),
+    queryFn: async (): Promise<Map<string, BookingLinePresentation>> => {
+      const source = booking.data;
+      if (!source) return new Map<string, BookingLinePresentation>();
+      const directProductIds = Array.from(new Set(source.lines.map((line) => line.barang_id).filter((value): value is string => Boolean(value))));
+      const variantIds = Array.from(new Set(source.lines.map((line) => line.varian_barang_id).filter((value): value is string => Boolean(value))));
+      const packageIds = Array.from(new Set(source.lines.map((line) => line.paket_sewa_id).filter((value): value is string => Boolean(value))));
+
+      const [variantParents, variants, packages] = await Promise.all([
+        variantIds.length
+          ? supabase.from("varian_barang").select("varian_barang_id,barang_id,nama").eq("usaha_id", source.usaha_id).in("varian_barang_id", variantIds)
+          : Promise.resolve({ data: [], error: null }),
+        variantIds.length
+          ? supabase.from("varian_barang_media").select("varian_barang_id,storage_bucket,storage_path,is_cover,urutan,status").eq("usaha_id", source.usaha_id).in("varian_barang_id", variantIds).eq("status", "valid").order("is_cover", { ascending: false }).order("urutan", { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
+        packageIds.length
+          ? supabase.from("paket_sewa").select("paket_sewa_id,nama").eq("usaha_id", source.usaha_id).in("paket_sewa_id", packageIds)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      for (const result of [variantParents, variants, packages]) if (result.error) throw result.error;
+
+      const productIdByVariant = new Map((variantParents.data ?? []).map((row) => [row.varian_barang_id, row.barang_id]));
+      const variantNameById = new Map((variantParents.data ?? []).map((row) => [row.varian_barang_id, row.nama]));
+      const packageNameById = new Map((packages.data ?? []).map((row) => [row.paket_sewa_id, row.nama]));
+      const productIds = Array.from(new Set([
+        ...directProductIds,
+        ...Array.from(productIdByVariant.values()),
+      ]));
+      const [products, productMedia, packageMedia] = await Promise.all([
+        productIds.length
+          ? supabase.from("barang").select("barang_id,nama").eq("usaha_id", source.usaha_id).in("barang_id", productIds)
+          : Promise.resolve({ data: [], error: null }),
+        productIds.length
+          ? supabase.from("barang_media").select("barang_id,storage_bucket,storage_path,is_cover,urutan,status").eq("usaha_id", source.usaha_id).in("barang_id", productIds).eq("status", "valid").order("is_cover", { ascending: false }).order("urutan", { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
+        packageIds.length
+          ? supabase.from("paket_media").select("paket_sewa_id,storage_bucket,storage_path,is_cover,urutan,status").eq("usaha_id", source.usaha_id).in("paket_sewa_id", packageIds).eq("status", "valid").order("is_cover", { ascending: false }).order("urutan", { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      for (const result of [products, productMedia, packageMedia]) if (result.error) throw result.error;
+
+      const productNameById = new Map((products.data ?? []).map((row) => [row.barang_id, row.nama]));
+      const toUrl = (bucket: string, path: string) => supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+      const productCovers = new Map<string, string>();
+      const variantCovers = new Map<string, string>();
+      const packageCovers = new Map<string, string>();
+      for (const row of productMedia.data ?? []) if (!productCovers.has(row.barang_id)) productCovers.set(row.barang_id, toUrl(row.storage_bucket, row.storage_path));
+      for (const row of variants.data ?? []) if (!variantCovers.has(row.varian_barang_id)) variantCovers.set(row.varian_barang_id, toUrl(row.storage_bucket, row.storage_path));
+      for (const row of packageMedia.data ?? []) if (!packageCovers.has(row.paket_sewa_id)) packageCovers.set(row.paket_sewa_id, toUrl(row.storage_bucket, row.storage_path));
+
+      return new Map(source.lines.map((line) => {
+        const parentProductId = line.barang_id ?? (line.varian_barang_id ? productIdByVariant.get(line.varian_barang_id) : null) ?? null;
+        const productName = parentProductId ? productNameById.get(parentProductId) : null;
+        const variantName = line.varian_barang_id ? variantNameById.get(line.varian_barang_id) : null;
+        const packageName = line.paket_sewa_id ? packageNameById.get(line.paket_sewa_id) : null;
+        return [line.line_id, {
+          name: packageName ?? productName ?? line.name,
+          variant: line.variant ?? variantName ?? null,
+          imageUrl: (line.paket_sewa_id ? packageCovers.get(line.paket_sewa_id) : null)
+            ?? (line.varian_barang_id ? variantCovers.get(line.varian_barang_id) : null)
+            ?? (parentProductId ? productCovers.get(parentProductId) : null)
+            ?? null,
+        }];
+      }));
+    },
+    staleTime: 5 * 60_000,
   });
 
   const rentalTariffIds = useMemo(() => Array.from(new Set(
@@ -464,6 +594,10 @@ export function AkashaSmartBookingShow() {
       && pendingChanges.length === 0
       && ["received", "reviewing", "acknowledged", "change_requested"].includes(detail.workflow_status)
     : false;
+  const canPrepareCheckout = Boolean(
+    detail && canReview && detail.workflow_status === "ready_for_checkout"
+      && pendingChanges.length === 0 && !conversion.data,
+  );
   const businessTimezone = detail?.business_timezone ?? "Asia/Jakarta";
   const recordedDp = detail?.dp_amount ?? null;
   const recordedDpPercent = recordedDp !== null && (detail?.quote_total ?? 0) > 0
@@ -603,264 +737,251 @@ export function AkashaSmartBookingShow() {
   const waLink = waPhone ? "https://wa.me/" + waPhone + "?text=" + encodeURIComponent(waText) : null;
 
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-4 pb-8 sm:space-y-5" data-testid="akasha-smart-booking-detail">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <main className="mx-auto w-full max-w-6xl space-y-3 pb-8 sm:space-y-4" data-testid="akasha-smart-booking-detail">
+      <div className="flex items-center justify-between gap-2">
         <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" asChild>
-          <Link to={paths.reservasi}><ArrowLeft className="size-3.5" /> Kembali ke Reservasi</Link>
+          <Link to={paths.reservasi}><ArrowLeft className="size-3.5" /> Reservasi</Link>
         </Button>
-        <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => { void booking.refetch(); void availability.refetch(); }} disabled={booking.isFetching || availability.isFetching}>
-          <RefreshCw className={"size-3.5 " + (booking.isFetching || availability.isFetching ? "animate-spin" : "")} /> Perbarui data
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 gap-1.5 px-2.5 text-xs"
+          onClick={() => { void booking.refetch(); void availability.refetch(); void bookingImages.refetch(); }}
+          disabled={booking.isFetching || availability.isFetching || bookingImages.isFetching}
+        >
+          <RefreshCw className={"size-3.5 " + (booking.isFetching || availability.isFetching || bookingImages.isFetching ? "animate-spin" : "")} />
+          Perbarui
         </Button>
       </div>
 
-      <header className="rounded-2xl border border-border/70 bg-card p-4 sm:p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <header className="rounded-xl border border-border/70 bg-card p-3.5 sm:p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-primary/80">Detail Reservasi</p>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{detail.reference_code}</h1>
-              <Badge variant={statusVariant(detail.workflow_status)}>{STATUS_LABELS[detail.workflow_status]}</Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-bold tracking-tight sm:text-xl">{detail.reference_code}</h1>
+              <SmartBookingStatusBadge status={detail.workflow_status} />
             </div>
-            <p className="mt-1 text-[10px] text-muted-foreground sm:text-xs">
-              Dibuat {formatDateTime(detail.created_at, businessTimezone)} · diperbarui {formatDateTime(detail.updated_at, businessTimezone)}
-            </p>
+            <p className="mt-1 truncate text-sm font-semibold">{detail.customer_name}</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">{detail.customer_phone}</p>
+            <p className="mt-1 text-[10px] text-muted-foreground">Dibuat {formatDateTime(detail.created_at, businessTimezone)} · diperbarui {formatDateTime(detail.updated_at, businessTimezone)}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:justify-end">
             {waLink ? (
-              <Button variant="outline" size="sm" className="h-9 text-xs" asChild>
+              <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs" asChild>
                 <a href={waLink} target="_blank" rel="noreferrer"><MessageCircle className="size-3.5" /> WhatsApp</a>
               </Button>
             ) : null}
-            <Button variant="outline" size="sm" className="h-9 text-xs" onClick={() => void copyValue("summary", bookingSummary)}>
+            <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => void copyValue("summary", bookingSummary)}>
               {copied === "summary" ? <Check className="size-3.5" /> : <Clipboard className="size-3.5" />} Salin ringkasan
             </Button>
             {canConfirm && canReview ? (
-              <Button
-                type="button"
-                size="sm"
-                className="h-9 text-xs"
-                disabled={confirmationMutation.isPending}
-                onClick={handleStatusChange}
-              >
-                <CheckCircle2 className="size-3.5" />
-                Konfirmasi & siapkan checkout
+              <Button type="button" size="sm" className="col-span-2 h-9 gap-1.5 text-xs sm:col-span-1" disabled={confirmationMutation.isPending} onClick={handleStatusChange}>
+                <CheckCircle2 className="size-3.5" /> Konfirmasi & siapkan checkout
+              </Button>
+            ) : null}
+            {canPrepareCheckout ? (
+              <Button asChild size="sm" className="col-span-2 h-9 gap-1.5 text-xs sm:col-span-1">
+                <Link to={paths.penyewaan + "/walk-in?smart_booking_id=" + encodeURIComponent(detail.smart_booking_id)}>
+                  <ExternalLink className="size-3.5" /> Siapkan transaksi
+                </Link>
               </Button>
             ) : null}
           </div>
         </div>
         {detail.workflow_status === "ready_for_checkout" ? (
-          <Alert className="mt-4 border-amber-500/25 bg-amber-500/[0.04]">
-            <ShieldAlert className="size-4 text-amber-600" />
-            <AlertTitle className="text-sm">Barang diperiksa kembali saat transaksi disiapkan</AlertTitle>
-            <AlertDescription className="text-xs">Stok akan diperiksa dan dialokasikan hanya melalui alur transaksi operasional yang sudah ada.</AlertDescription>
-          </Alert>
+          <div className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.045] px-3 py-2 text-[10px] leading-4 text-muted-foreground">
+            <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+            Stok dan unit fisik akan diperiksa kembali saat transaksi disiapkan. Reservasi belum mengalokasikan unit.
+          </div>
         ) : null}
       </header>
 
       {actionError ? (
-        <Alert variant="destructive"><AlertCircle className="size-4" /><AlertTitle>Aksi belum berhasil</AlertTitle><AlertDescription>{actionError}</AlertDescription></Alert>
+        <Alert variant="destructive" className="py-2">
+          <AlertCircle className="size-4" /><AlertTitle className="text-xs">Aksi belum berhasil</AlertTitle>
+          <AlertDescription className="text-xs">{actionError}</AlertDescription>
+        </Alert>
       ) : null}
       {actionMessage ? (
-        <Alert className="border-emerald-500/25 bg-emerald-500/[0.04]"><CheckCircle2 className="size-4 text-emerald-600" /><AlertTitle className="text-sm">Informasi</AlertTitle><AlertDescription className="text-xs">{actionMessage}</AlertDescription></Alert>
+        <Alert className="border-emerald-500/25 bg-emerald-500/[0.04] py-2">
+          <CheckCircle2 className="size-4 text-emerald-600" /><AlertTitle className="text-xs">Informasi</AlertTitle>
+          <AlertDescription className="text-xs">{actionMessage}</AlertDescription>
+        </Alert>
       ) : null}
       {permissions.isSuccess && !canReview ? (
-        <Alert className="border-amber-500/25 bg-amber-500/[0.04]">
-          <ShieldAlert className="size-4 text-amber-600" />
-          <AlertTitle className="text-sm">Mode lihat saja</AlertTitle>
-          <AlertDescription className="text-xs">Akun ini hanya dapat melihat reservasi. Tindakan perubahan dan status tidak tersedia.</AlertDescription>
+        <Alert className="border-amber-500/25 bg-amber-500/[0.04] py-2">
+          <ShieldAlert className="size-4 text-amber-600" /><AlertTitle className="text-xs">Mode lihat saja</AlertTitle>
+          <AlertDescription className="text-xs">Akun ini dapat melihat reservasi, tetapi tidak memiliki hak untuk mengubah status atau meninjau permintaan.</AlertDescription>
         </Alert>
       ) : null}
       {permissions.isError ? (
-        <Alert variant="destructive"><AlertTitle>Hak akses belum dapat diperiksa</AlertTitle><AlertDescription>{permissions.error.message}. Tindakan admin dinonaktifkan.</AlertDescription></Alert>
+        <Alert variant="destructive" className="py-2"><AlertTitle className="text-xs">Hak akses belum dapat diperiksa</AlertTitle><AlertDescription className="text-xs">{permissions.error.message}. Tindakan admin dinonaktifkan.</AlertDescription></Alert>
       ) : null}
 
       <Tabs defaultValue="detail" className="w-full" data-testid="booking-detail-tabs">
         <TabsList className="grid h-10 w-full grid-cols-3 rounded-xl p-1">
-          <TabsTrigger value="detail" className="gap-1.5 text-xs">
-            <UserRound className="size-3.5" /> Detail
-          </TabsTrigger>
+          <TabsTrigger value="detail" className="gap-1.5 text-xs"><UserRound className="size-3.5" /> Detail</TabsTrigger>
           <TabsTrigger value="requests" className="gap-1.5 text-xs">
             <FileClock className="size-3.5" /> Permintaan
             {pendingChanges.length > 0 ? <span className="ml-0.5 rounded-full bg-primary px-1.5 py-0.5 text-[9px] text-primary-foreground">{pendingChanges.length}</span> : null}
           </TabsTrigger>
-          <TabsTrigger value="access" className="gap-1.5 text-xs">
-            <KeyRound className="size-3.5" /> Akses
-          </TabsTrigger>
+          <TabsTrigger value="access" className="gap-1.5 text-xs"><KeyRound className="size-3.5" /> Akses</TabsTrigger>
         </TabsList>
 
         <TabsContent value="detail" className="mt-3 space-y-3">
-          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_260px]">
-            <div className="order-2 min-w-0 space-y-3 xl:order-1">
-<Card className="border-border/70 shadow-none">
-            <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm"><UserRound className="size-4 text-primary" /> Pelanggan & periode</CardTitle></CardHeader>
-            <CardContent className="grid grid-cols-2 gap-2.5 p-3 pt-1 sm:gap-3 sm:p-4 sm:pt-1">
-              <Metric label="Nama pelanggan" value={detail.customer_name} />
-              <Metric label="Nomor WhatsApp" value={detail.customer_phone} />
-              <Metric label="Pengambilan" value={formatDate(detail.requested_pickup_date, businessTimezone)} />
-              <Metric label="Pengembalian" value={formatDate(detail.requested_return_date, businessTimezone)} />
-              <Metric label="Durasi" value={requestedStayLabel ?? (detail.lines.some((line) => line.kind === "rental") ? "Belum ditentukan" : "—")} />
-              <Metric label="Perkiraan total sewa + beli" value={bookingTariffs.isLoading && rentalTariffIds.length > 0 ? "Menghitung..." : formatCurrency(estimatedBookingTotal, detail.currency_code)} detail="Perkiraan, belum tagihan akhir" />
-            </CardContent>
-          </Card>
-<Card className="border-border/70 shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center justify-between gap-2 text-sm">
-                <span className="flex items-center gap-2"><Package className="size-4 text-primary" /> Barang dalam reservasi</span>
-                <Badge variant="secondary">{detail.lines.length} item</Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-0 p-3 pt-1">
-              {estimatedLines.map(({ line, periods, estimatedPeriods, estimatedSubtotal, normalSubtotal }) => (
-                <div key={line.line_id} className="flex items-start justify-between gap-3 border-b border-border/60 py-3 last:border-0">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold">{line.name}{line.variant ? " · " + line.variant : ""}</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      {line.kind === "rental"
-                        ? "Rental · " + (requestedStayLabel ?? "tanggal belum valid") + " · " + (periods === null ? "durasi belum dapat dihitung" : estimatedPeriods + " periode")
-                        : "Pembelian · sekali beli"} · {line.quantity} unit
+          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_248px]">
+            <div className="min-w-0 space-y-3">
+              <Card className="border-border/70 shadow-none">
+                <CardHeader className="pb-2 pt-3"><CardTitle className="flex items-center gap-2 text-sm"><UserRound className="size-4 text-primary" /> Pelanggan & periode</CardTitle></CardHeader>
+                <CardContent className="grid grid-cols-2 gap-2 p-3 pt-1 sm:grid-cols-3">
+                  <Metric label="Nama pelanggan" value={detail.customer_name} />
+                  <Metric label="Nomor WhatsApp" value={detail.customer_phone} />
+                  <Metric label="Pengambilan" value={formatDate(detail.requested_pickup_date, businessTimezone)} />
+                  <Metric label="Pengembalian" value={formatDate(detail.requested_return_date, businessTimezone)} />
+                  <Metric label="Durasi" value={requestedStayLabel ?? (detail.lines.some((line) => line.kind === "rental") ? "Belum ditentukan" : "—")} />
+                  <Metric label="Estimasi total" value={bookingTariffs.isLoading && rentalTariffIds.length > 0 ? "Menghitung…" : formatCurrency(estimatedBookingTotal, detail.currency_code)} detail="Estimasi sewa + beli" />
+                </CardContent>
+              </Card>
 
-                    </p>
-                    {line.kind === "rental" ? <p className="mt-1 text-[10px] text-muted-foreground">{line.quantity} unit × {periods === null ? "—" : estimatedPeriods} periode × {formatCurrency(line.unit_price, line.currency_code)}</p> : null}
-                    {line.discount_percent > 0 ? <p className="mt-1 text-[10px] text-emerald-700 dark:text-emerald-300">{"Promo " + line.discount_percent + "% · estimasi hemat " + formatCurrency(Math.max(0, normalSubtotal - estimatedSubtotal), line.currency_code)}</p> : null}
-                  </div>
-                  <div className="shrink-0 text-right">
-                    {line.discount_percent > 0 ? <p className="text-[10px] text-muted-foreground line-through">{formatCurrency(normalSubtotal, line.currency_code)}</p> : null}
-                    <p className="text-sm font-semibold">{formatCurrency(estimatedSubtotal, line.currency_code)}</p>
-                  </div>
-                </div>
-              ))}
-              {bookingTariffs.isError || unresolvedEstimateLineCount > 0 ? (
-                <Alert className="mt-3 border-amber-500/25 bg-amber-500/[0.04]">
-                  <ShieldAlert className="size-4 text-amber-600" />
-                  <AlertTitle className="text-xs">Sebagian periode belum dapat dihitung</AlertTitle>
-                  <AlertDescription className="text-[10px]">Estimasi untuk item terkait masih memakai satu periode dasar. Periksa tarif dan waktu serah-terima sebelum transaksi.</AlertDescription>
-                </Alert>
-              ) : null}
-              <p className="pt-3 text-[10px] leading-5 text-muted-foreground">
-                Estimasi ini menghitung periode dari rentang tanggal dengan asumsi jam ambil dan kembali setara, mengikuti aturan lama sewa. Saat transaksi, gunakan jam serah-terima aktual; total dan tarif akan dihitung kembali.
-              </p>
-            </CardContent>
-          </Card>
-<Card className="border-border/70 shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center justify-between gap-2 text-sm">
-                <span className="flex items-center gap-2"><Warehouse className="size-4 text-primary" /> Ketersediaan barang saat ini</span>
-                <Badge variant="outline">Ketersediaan dicek saat checkout</Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 p-3 pt-1">
-              {availability.isLoading ? <Skeleton className="h-20 rounded-lg" /> : availability.error ? (
-                <Alert variant="destructive"><AlertDescription>{availability.error.message}</AlertDescription></Alert>
-              ) : availability.data ? (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
-                    <span>Diperiksa {formatDateTime(availability.data.checked_at, businessTimezone)}</span>
-                    <span>{availability.data.return_tolerance_hours} jam toleransi</span>
-                  </div>
-                  {Date.now() - new Date(availability.data.checked_at).getTime() > 180_000 ? (
-                    <Alert className="border-amber-500/25 bg-amber-500/[0.04]">
-                      <ShieldAlert className="size-4 text-amber-600" />
-                      <AlertTitle className="text-xs">Informasi stok perlu diperbarui</AlertTitle>
-                      <AlertDescription className="text-[10px]">Info stok terakhir lebih dari tiga menit. Perbarui sebelum menyiapkan transaksi.</AlertDescription>
+              <Card className="border-border/70 shadow-none">
+                <CardHeader className="flex-row items-center justify-between space-y-0 pb-2 pt-3">
+                  <CardTitle className="flex items-center gap-2 text-sm"><Package className="size-4 text-primary" /> Barang reservasi</CardTitle>
+                  <Badge variant="secondary" className="text-[10px]">{detail.lines.length} jenis</Badge>
+                </CardHeader>
+                <CardContent className="p-3 pt-0">
+                  {estimatedLines.length === 0 ? (
+                    <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">Belum ada barang pada reservasi ini.</p>
+                  ) : (
+                    <div className="divide-y divide-border/60">
+                      {estimatedLines.map(({ line, periods, estimatedPeriods, estimatedSubtotal, normalSubtotal }) => (
+                        <article key={line.line_id} data-testid="booking-line-item" className="flex min-w-0 gap-2.5 py-3 first:pt-1 last:pb-1">
+                          <BookingItemImage src={bookingImages.data?.get(line.line_id)?.imageUrl} name={bookingImages.data?.get(line.line_id)?.name ?? line.name} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold leading-4">{bookingImages.data?.get(line.line_id)?.name ?? line.name}</p>
+                                {(bookingImages.data?.get(line.line_id)?.variant ?? line.variant) ? <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{bookingImages.data?.get(line.line_id)?.variant ?? line.variant}</p> : null}
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  <Badge variant="outline" className="h-5 px-1.5 text-[9px]">{line.kind === "rental" ? "Sewa" : "Beli"}</Badge>
+                                  <span className="text-[10px] text-muted-foreground">{line.quantity} unit</span>
+                                  {line.kind === "rental" ? <span className="text-[10px] text-muted-foreground">· {periods === null ? "Durasi belum pasti" : estimatedPeriods + " periode"}</span> : null}
+                                </div>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                {line.discount_percent > 0 ? <p className="text-[9px] text-muted-foreground line-through">{formatCurrency(normalSubtotal, line.currency_code)}</p> : null}
+                                <p className="text-xs font-bold tabular-nums">{formatCurrency(estimatedSubtotal, line.currency_code)}</p>
+                              </div>
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[9px] text-muted-foreground">
+                              <span>{formatCurrency(line.unit_price, line.currency_code)} / unit</span>
+                              {line.kind === "rental" ? <span>· {line.quantity} × {periods === null ? "1" : estimatedPeriods} periode</span> : null}
+                              {line.discount_percent > 0 ? <span className="font-medium text-emerald-700 dark:text-emerald-300">· Promo {line.discount_percent}%</span> : null}
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                  {bookingTariffs.isError || unresolvedEstimateLineCount > 0 ? (
+                    <Alert className="mt-2 border-amber-500/25 bg-amber-500/[0.04] py-2">
+                      <ShieldAlert className="size-3.5 text-amber-600" />
+                      <AlertTitle className="text-[11px]">Sebagian durasi belum dapat dihitung</AlertTitle>
+                      <AlertDescription className="text-[10px]">Estimasi memakai satu periode dasar untuk item terkait. Periksa tarif dan jam serah-terima saat membuat transaksi.</AlertDescription>
                     </Alert>
                   ) : null}
-                  <div className="space-y-2.5">
-                    {availability.data.lines.map((line) => (
-                      <div key={line.line_id} className="rounded-xl border border-border/70 p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs font-semibold">{line.item_name}{line.variant_name ? " · " + line.variant_name : ""}</p>
-                          <Badge variant={availabilityVariant(line.status)}>{availabilityLabel(line.status)}</Badge>
-                        </div>
-                        <p className="mt-0.5 text-[10px] text-muted-foreground">
-                          {line.kind === "rental" ? "Rental" : "Pembelian"} · Diminta {line.requested_quantity}
-                        </p>
-                        {line.components.map((component, index) => {
-                          const projection = component.availability ?? component;
-                          const ready = projection.ready_now_requested_variant ?? projection.ready_now_across_variants;
-                          const potential = projection.potential_returns_before_pickup_requested_variant ?? projection.potential_returns_before_pickup_across_variants;
-                          const total = projection.total_serialized_units;
-                          const current = line.kind === "sale"
-                            ? projection.available_now_requested_variant ?? projection.available_now_across_variants
-                            : null;
-                          return (
-                            <div key={component.component_name ?? index} className="mt-2 border-t border-border/60 pt-2">
-                              <p className="text-[11px] font-medium">{component.component_name ?? projection.product_name ?? line.item_name}</p>
-                              <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                                <Metric label="Siap saat ini" value={ready == null ? "—" : String(ready)} />
-                                {current !== null ? <Metric label="Tersedia saat ini" value={String(current)} /> : <Metric label="Status varian" value={availabilityLabel(projection.status ?? line.status)} /> }
-                                <Metric label="Perkiraan kembali" value={potential == null ? "0" : String(potential)} detail="Belum siap" />
-                                <Metric label="Total unit" value={total == null ? "—" : String(total)} />
-                              </div>
-                              {component.requested_variant ? <p className="mt-1 text-[10px] text-muted-foreground">Varian: {component.requested_variant}</p> : null}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ))}
+                  <div className="mt-2 flex items-end justify-between gap-3 border-t border-border/60 pt-2">
+                    <div><p className="text-[10px] text-muted-foreground">Perkiraan total</p><p className="text-[9px] text-muted-foreground">Harga akhir dihitung saat transaksi</p></div>
+                    <p className="text-base font-bold tracking-tight tabular-nums">{formatCurrency(estimatedBookingTotal, detail.currency_code)}</p>
                   </div>
-                  <p className="text-[10px] leading-5 text-muted-foreground">
-                    Barang yang masih disewa atau belum lolos pemeriksaan belum dihitung siap digunakan.
-                  </p>
-                </>
-              ) : <p className="text-xs text-muted-foreground">Informasi stok belum tersedia.</p>}
-            </CardContent>
-          </Card>
-            </div>
-            <aside className="order-1 space-y-3 xl:order-2">
+                  <p className="mt-2 text-[9px] leading-4 text-muted-foreground">Estimasi durasi mengasumsikan jam pengambilan dan pengembalian setara; admin menghitung ulang memakai jam serah-terima aktual.</p>
+                </CardContent>
+              </Card>
+
               <Card className="border-border/70 shadow-none">
-                <CardHeader className="pb-2">
-                  <CardTitle className="flex items-center justify-between gap-2 text-sm">
-                    <span className="flex items-center gap-2"><ShieldCheck className="size-4 text-primary" /> Uang muka (DP)</span>
-                    {recordedDp === null ? (
-                      <Badge variant="outline">Belum dicatat</Badge>
-                    ) : recordedDp > 0 ? (
-                      <Badge variant="secondary">Sudah diterima</Badge>
-                    ) : (
-                      <Badge variant="outline">Tanpa DP</Badge>
-                    )}
-                  </CardTitle>
+                <CardHeader className="flex-row items-center justify-between space-y-0 gap-2 pb-2 pt-3">
+                  <CardTitle className="flex items-center gap-2 text-sm"><Warehouse className="size-4 text-primary" /> Ketersediaan saat ini</CardTitle>
+                  <Badge variant="outline" className="text-[9px]">Bukan jaminan stok</Badge>
                 </CardHeader>
-                <CardContent className="space-y-3 p-3 pt-1">
-                  <div>
-                    <p className="text-[10px] text-muted-foreground">DP tercatat</p>
-                    <p className="mt-0.5 text-lg font-bold tracking-tight">
-                      {recordedDp === null ? "—" : formatCurrency(recordedDp, detail.currency_code)}
-                    </p>
+                <CardContent className="space-y-2.5 p-3 pt-0">
+                  {availability.isLoading ? <Skeleton className="h-16 rounded-lg" /> : availability.error ? (
+                    <Alert variant="destructive" className="py-2"><AlertDescription className="text-xs">{availability.error.message}</AlertDescription></Alert>
+                  ) : availability.data ? (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[9px] text-muted-foreground">
+                        <span>Diperiksa {formatDateTime(availability.data.checked_at, businessTimezone)}</span>
+                        <span>Toleransi pengembalian {availability.data.return_tolerance_hours} jam</span>
+                      </div>
+                      {Date.now() - new Date(availability.data.checked_at).getTime() > 180_000 ? (
+                        <Alert className="border-amber-500/25 bg-amber-500/[0.04] py-2">
+                          <ShieldAlert className="size-3.5 text-amber-600" />
+                          <AlertTitle className="text-[11px]">Perlu perbarui informasi stok</AlertTitle>
+                          <AlertDescription className="text-[10px]">Pemeriksaan terakhir lebih dari tiga menit.</AlertDescription>
+                        </Alert>
+                      ) : null}
+                      <div className="space-y-2">
+                        {availability.data.lines.map((line) => (
+                          <article key={line.line_id} className="rounded-lg border border-border/70 p-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold leading-4">{line.item_name}</p>
+                                {line.variant_name ? <p className="mt-0.5 text-[10px] text-muted-foreground">{line.variant_name}</p> : null}
+                                <p className="mt-1 text-[9px] text-muted-foreground">{line.kind === "rental" ? "Sewa" : "Beli"} · Diminta {line.requested_quantity}</p>
+                              </div>
+                              <Badge variant="outline" className={cn("shrink-0 text-[9px]", availabilityBadgeClasses(line.status))}>{availabilityLabel(line.status)}</Badge>
+                            </div>
+                            {line.components.map((component, index) => {
+                              const projection = component.availability ?? component;
+                              const ready = projection.ready_now_requested_variant ?? projection.ready_now_across_variants;
+                              const potential = projection.potential_returns_before_pickup_requested_variant ?? projection.potential_returns_before_pickup_across_variants;
+                              const total = projection.total_serialized_units;
+                              const currentStock = line.kind === "sale"
+                                ? projection.available_now_requested_variant ?? projection.available_now_across_variants
+                                : null;
+                              return (
+                                <div key={component.component_name ?? index} className="mt-2 border-t border-border/60 pt-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-1">
+                                    <p className="text-[10px] font-medium">{component.component_name ?? projection.product_name ?? line.item_name}</p>
+                                    {component.requested_variant ? <span className="text-[9px] text-muted-foreground">{component.requested_variant}</span> : null}
+                                  </div>
+                                  <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                    {availabilityCount(line.kind === "sale" ? "Tersedia sekarang" : "Siap disewakan", line.kind === "sale" ? currentStock : ready)}
+                                    {availabilityCount("Akan kembali", potential)}
+                                    {availabilityCount(line.kind === "sale" ? "Total stok" : "Total unit aktif", total)}
+                                    {availabilityCount("Diminta", component.required_quantity ?? line.requested_quantity)}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </article>
+                        ))}
+                      </div>
+                      <p className="text-[9px] leading-4 text-muted-foreground">Unit yang masih disewa atau menunggu pemeriksaan belum dihitung siap. Ketersediaan final diperiksa ulang saat checkout.</p>
+                    </>
+                  ) : <p className="text-xs text-muted-foreground">Informasi ketersediaan belum tersedia.</p>}
+                </CardContent>
+              </Card>
+            </div>
+
+            <aside className="min-w-0">
+              <Card className="border-border/70 shadow-none">
+                <CardHeader className="flex-row items-center justify-between space-y-0 gap-2 pb-2 pt-3">
+                  <CardTitle className="flex items-center gap-1.5 text-sm"><ShieldCheck className="size-4 text-primary" /> Uang muka (DP)</CardTitle>
+                  {recordedDp === null ? <Badge variant="outline" className="text-[9px]">Belum dicatat</Badge> : recordedDp > 0 ? <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-[9px] text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200">Diterima</Badge> : <Badge variant="outline" className="text-[9px]">Tanpa DP</Badge>}
+                </CardHeader>
+                <CardContent className="space-y-2 p-3 pt-0">
+                  <div className="flex items-end justify-between gap-2">
+                    <div><p className="text-[10px] text-muted-foreground">DP tercatat</p><p className="mt-0.5 text-lg font-bold tracking-tight">{recordedDp === null ? "—" : formatCurrency(recordedDp, detail.currency_code)}</p></div>
+                    <p className="text-xs font-semibold text-muted-foreground">{bookingDpPercentLabel ?? "—"}</p>
                   </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
-                      <span className="text-muted-foreground">Dari total booking</span>
-                      <span className="font-semibold">{bookingDpPercentLabel ?? "Belum dihitung"}</span>
-                    </div>
-                    <div
-                      className="h-2 overflow-hidden rounded-full bg-muted"
-                      role="progressbar"
-                      aria-label="Persentase DP dari total booking"
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={Math.min(100, Math.max(0, recordedDpPercent ?? 0))}
-                    >
-                      <div
-                        className="h-full rounded-full bg-primary transition-all"
-                        style={{ width: Math.min(100, Math.max(0, recordedDpPercent ?? 0)) + "%" }}
-                      />
-                    </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Persentase DP dari total booking" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, recordedDpPercent ?? 0))}>
+                    <div className="h-full rounded-full bg-primary transition-all" style={{ width: Math.min(100, Math.max(0, recordedDpPercent ?? 0)) + "%" }} />
                   </div>
-                  <div className="border-t border-border/60 pt-2">
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
-                      <span className="text-muted-foreground">Total booking</span>
-                      <span className="font-semibold">{formatCurrency(detail.quote_total, detail.currency_code)}</span>
-                    </div>
-                    <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
-                      {recordedDp === null
-                        ? "DP belum dicatat pada booking ini."
-                        : recordedDp > 0
-                          ? "DP tercatat sebagai informasi dan belum diperhitungkan sebagai pembayaran transaksi."
-                          : "Customer tidak membayar DP saat booking dikonfirmasi."}
-                    </p>
+                  <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-[10px]">
+                    <span className="text-muted-foreground">Total booking</span>
+                    <span className="font-semibold">{formatCurrency(detail.quote_total, detail.currency_code)}</span>
                   </div>
-                  <p className="text-[10px] leading-4 text-muted-foreground">
-                    Catatan DP hanya untuk informasi booking dan tidak masuk ke saldo kas atau laporan keuangan.
+                  <p className="text-[9px] leading-4 text-muted-foreground">
+                    {recordedDp === null ? "DP belum dicatat." : recordedDp > 0 ? "DP hanya catatan booking, bukan pembayaran atau saldo kas." : "Booking dikonfirmasi tanpa DP."}
                   </p>
                 </CardContent>
               </Card>
@@ -870,198 +991,138 @@ export function AkashaSmartBookingShow() {
 
         <TabsContent value="requests" className="mt-3 space-y-3">
           <div className="grid gap-3 xl:grid-cols-2">
-<Card className="border-border/70 shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm"><FileClock className="size-4 text-primary" /> Permintaan perubahan pelanggan</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 p-3 pt-1">
-              {pendingChanges.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">Tidak ada perubahan yang menunggu pemeriksaan.</p>
-              ) : pendingChanges.map((change) => {
-                const items = getProposalItems(change.payload);
-                return (
-                  <article key={change.id} className="rounded-xl border border-border/70 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold">{changeTypeLabel(change.type)}</p>
-                      <Badge variant="default">Perlu diperiksa</Badge>
-                    </div>
-                    {change.reason ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{change.reason}</p> : null}
-                    {change.type === "schedule_change" ? (
-                      <div className="mt-2 grid grid-cols-2 gap-2">
-                        <Metric label="Tanggal pengambilan" value={formatDate(typeof change.payload.requested_pickup_date === "string" ? change.payload.requested_pickup_date : null, businessTimezone)} />
-                        <Metric label="Tanggal pengembalian" value={formatDate(typeof change.payload.requested_return_date === "string" ? change.payload.requested_return_date : null, businessTimezone)} />
+            <Card className="border-border/70 shadow-none">
+              <CardHeader className="pb-2 pt-3">
+                <CardTitle className="flex items-center gap-2 text-sm"><FileClock className="size-4 text-primary" /> Permintaan perubahan</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5 p-3 pt-0">
+                {pendingChanges.length === 0 ? (
+                  <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">Tidak ada permintaan yang menunggu pemeriksaan.</p>
+                ) : pendingChanges.map((change) => {
+                  const items = getProposalItems(change.payload);
+                  return (
+                    <article key={change.id} className="rounded-lg border border-border/70 p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold">{changeTypeLabel(change.type)}</p>
+                        <Badge variant="outline" className={cn("text-[9px]", changeStatusClasses(change.status))}>{changeStatusLabel(change.status)}</Badge>
                       </div>
-                    ) : null}
-                    {items.length > 0 ? (
-                      <div className="mt-2 space-y-1.5">
-                        {items.map((item, index) => {
-                          const target = targetName(item, proposedCatalog);
-                          return (
-                            <div key={index} className="flex items-start justify-between gap-2 rounded-lg bg-muted/35 px-2.5 py-2">
-                              <div className="min-w-0">
-                                <p className="text-xs font-medium">{target.label}</p>
-                                <p className="text-[10px] text-muted-foreground">Jumlah diminta: {target.quantity}{target.category ? " · " + target.category : ""}</p>
+                      {change.reason ? <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">{change.reason}</p> : null}
+                      {change.type === "schedule_change" ? (
+                        <div className="mt-2 grid grid-cols-2 gap-1.5">
+                          <Metric label="Tanggal pengambilan" value={formatDate(typeof change.payload.requested_pickup_date === "string" ? change.payload.requested_pickup_date : null, businessTimezone)} />
+                          <Metric label="Tanggal pengembalian" value={formatDate(typeof change.payload.requested_return_date === "string" ? change.payload.requested_return_date : null, businessTimezone)} />
+                        </div>
+                      ) : null}
+                      {items.length > 0 ? (
+                        <div className="mt-2 space-y-1">
+                          {items.map((item, index) => {
+                            const target = targetName(item, proposedCatalog);
+                            return (
+                              <div key={index} className="flex items-start justify-between gap-2 rounded-md bg-muted/40 px-2 py-1.5">
+                                <div className="min-w-0"><p className="text-[11px] font-medium">{target.label}</p><p className="text-[9px] text-muted-foreground">Diminta {target.quantity}{target.category ? " · " + target.category : ""}</p></div>
+                                {target.price !== null ? <span className="shrink-0 text-[9px] font-semibold">{formatCurrency(target.price)}{target.duration ? " / " + target.duration : ""}</span> : null}
                               </div>
-                              {target.price !== null ? <span className="shrink-0 text-[10px] font-semibold">{formatCurrency(target.price)}{target.duration ? " / " + target.duration : ""}</span> : null}
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                      {change.type === "alternative_interest" ? <p className="mt-1.5 text-[9px] text-muted-foreground">Persetujuan mengganti satu item sumber; item lain tetap dipertahankan.</p> : null}
+                      <div className="mt-2 grid grid-cols-2 gap-1.5">
+                        <Button size="sm" className="h-8 text-[10px]" disabled={!canReview || changeMutation.isPending || targetCatalog.isLoading} onClick={() => changeMutation.mutate({ change, decision: "approved" })}>
+                          {changeMutation.isPending ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+                          {change.type === "item_change" || change.type === "variant_change" || change.type === "quantity_change" || change.type === "alternative_interest" ? "Terapkan" : "Setujui"}
+                        </Button>
+                        <Button size="sm" variant="outline" className="h-8 text-[10px]" disabled={!canReview || changeMutation.isPending} onClick={() => changeMutation.mutate({ change, decision: "rejected" })}>
+                          <X className="size-3" /> Tolak
+                        </Button>
                       </div>
-                    ) : null}
-                    {change.type === "alternative_interest" ? (
-                      <p className="mt-2 text-[10px] text-muted-foreground">Persetujuan akan mengganti tepat satu item sumber. Item lain tetap dipertahankan.</p>
-                    ) : null}
-                    <Badge variant="outline" className="mt-2">{changeStatusLabel(change.status)}</Badge>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      <Button
-                        size="sm"
-                        className="h-9 text-xs"
-                        disabled={!canReview || changeMutation.isPending || targetCatalog.isLoading}
-                        onClick={() => changeMutation.mutate({ change, decision: "approved" })}
-                      >
-                        {changeMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
-                        {change.type === "item_change" || change.type === "variant_change" || change.type === "quantity_change" || change.type === "alternative_interest" ? "Terapkan perubahan item" : "Setujui"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-9 text-xs"
-                        disabled={!canReview || changeMutation.isPending}
-                        onClick={() => changeMutation.mutate({ change, decision: "rejected" })}
-                      >
-                        <X className="size-3.5" /> Tolak permintaan
-                      </Button>
-                    </div>
-                  </article>
-                );
-              })}
-              {targetCatalog.error ? <p className="text-[10px] text-amber-700">Nama item usulan tidak dapat dibaca dari katalog publik. Barang akan diperiksa kembali sebelum perubahan diterapkan.</p> : null}
-              <div className="grid gap-2">
-                <label className="space-y-1 text-[11px] font-medium">
-                  Catatan internal resolusi
-                  <Textarea value={resolutionNote} onChange={(event) => setResolutionNote(event.target.value)} maxLength={500} rows={2} placeholder="Catatan untuk audit internal (opsional)" className="text-xs" />
-                </label>
-                <label className="space-y-1 text-[11px] font-medium">
-                  Pesan untuk pelanggan
-                  <Textarea value={publicResolutionNote} onChange={(event) => setPublicResolutionNote(event.target.value)} maxLength={500} rows={2} placeholder="Contoh: Perubahan disetujui, kami menyiapkan alternatif tersebut." className="text-xs" />
-                </label>
-              </div>
-              {canReview ? null : <p className="text-[10px] text-muted-foreground">Tindakan ini membutuhkan hak akses untuk mengubah reservasi.</p>}
-            </CardContent>
-          </Card>
-<Card className="border-border/70 shadow-none">
-            <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm"><Clock3 className="size-4 text-primary" /> Riwayat pelanggan</CardTitle></CardHeader>
-            <CardContent className="space-y-0 p-3 pt-1">
-              {detail.timeline.length === 0 ? <p className="text-xs text-muted-foreground">Belum ada aktivitas.</p> : detail.timeline.map((event, index) => (
-                <div key={index} className="relative border-l border-border pb-4 pl-4 last:border-0 last:pb-0">
-                  <span className="absolute -left-[5px] top-0.5 size-2 rounded-full bg-primary" />
-                  <p className="text-xs font-semibold">{event.public_message ?? event.type}</p>
-                  <p className="mt-0.5 text-[10px] text-muted-foreground">{formatDateTime(event.created_at, businessTimezone)} · {event.actor_type}</p>
+                    </article>
+                  );
+                })}
+                {targetCatalog.error ? <p className="text-[10px] text-amber-700">Nama barang usulan tidak dapat dibaca dari katalog. Ketersediaan akan diperiksa ulang sebelum diterapkan.</p> : null}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="space-y-1 text-[10px] font-medium">Catatan internal
+                    <Textarea value={resolutionNote} onChange={(event) => setResolutionNote(event.target.value)} maxLength={500} rows={2} placeholder="Opsional untuk audit internal" className="min-h-16 text-xs" />
+                  </label>
+                  <label className="space-y-1 text-[10px] font-medium">Pesan untuk pelanggan
+                    <Textarea value={publicResolutionNote} onChange={(event) => setPublicResolutionNote(event.target.value)} maxLength={500} rows={2} placeholder="Pesan yang akan diterima pelanggan" className="min-h-16 text-xs" />
+                  </label>
                 </div>
-              ))}
-            </CardContent>
-          </Card>
+                {!canReview ? <p className="text-[9px] text-muted-foreground">Peninjauan membutuhkan hak akses mengubah reservasi.</p> : null}
+              </CardContent>
+            </Card>
+
+            <Card className="border-border/70 shadow-none">
+              <CardHeader className="pb-2 pt-3"><CardTitle className="flex items-center gap-2 text-sm"><Clock3 className="size-4 text-primary" /> Riwayat pelanggan</CardTitle></CardHeader>
+              <CardContent className="p-3 pt-0">
+                {detail.timeline.length === 0 ? <p className="text-xs text-muted-foreground">Belum ada aktivitas.</p> : (
+                  <div className="space-y-0">
+                    {detail.timeline.map((event, index) => (
+                      <div key={index} className="relative border-l border-border pb-3 pl-3 last:border-0 last:pb-0">
+                        <span className="absolute -left-[4px] top-1 size-1.5 rounded-full bg-primary" />
+                        <p className="text-[11px] font-semibold">{event.public_message ?? timelineLabel(event.type)}</p>
+                        <p className="mt-0.5 text-[9px] text-muted-foreground">{formatDateTime(event.created_at, businessTimezone)} · {actorLabel(event.actor_type)}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </div>
         </TabsContent>
 
         <TabsContent value="access" className="mt-3 space-y-3">
           <div className="grid gap-3 xl:grid-cols-2">
-          {conversion.data ? (
-            <Card className="border-emerald-500/25 shadow-none">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300">
-                  <CheckCircle2 className="size-4" /> Transaksi sudah dibuat
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="grid gap-2 p-3 pt-1 sm:grid-cols-2">
-                {conversion.data.checkout_number ? <Metric label="Nomor transaksi" value={conversion.data.checkout_number} /> : null}
-                {conversion.data.rental_number ? <Metric label="Nomor penyewaan" value={conversion.data.rental_number} /> : null}
-                {conversion.data.sale_number ? <Metric label="Nomor penjualan" value={conversion.data.sale_number} /> : null}
-                <Metric label="Tanggal transaksi" value={formatDateTime(conversion.data.converted_at, businessTimezone)} />
-                <p className="sm:col-span-2 text-[10px] leading-5 text-muted-foreground">
-                  Barang diperiksa kembali saat transaksi disiapkan. Reservasi tidak mengurangi stok.
-                </p>
+            {conversion.data ? (
+              <Card className="border-emerald-500/25 shadow-none">
+                <CardHeader className="pb-2 pt-3"><CardTitle className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-4" /> Transaksi sudah dibuat</CardTitle></CardHeader>
+                <CardContent className="grid grid-cols-2 gap-2 p-3 pt-0">
+                  {conversion.data.checkout_number ? <Metric label="Nomor transaksi" value={conversion.data.checkout_number} /> : null}
+                  {conversion.data.rental_number ? <Metric label="Nomor penyewaan" value={conversion.data.rental_number} /> : null}
+                  {conversion.data.sale_number ? <Metric label="Nomor penjualan" value={conversion.data.sale_number} /> : null}
+                  <Metric label="Tanggal transaksi" value={formatDateTime(conversion.data.converted_at, businessTimezone)} />
+                  <p className="col-span-2 text-[9px] leading-4 text-muted-foreground">Penetapan unit dan serah-terima dikelola dari halaman Penyewaan.</p>
+                </CardContent>
+              </Card>
+            ) : conversion.isError ? (
+              <Alert variant="destructive"><AlertTitle>Referensi transaksi belum dapat dimuat</AlertTitle><AlertDescription className="text-xs">{conversion.error.message}</AlertDescription></Alert>
+            ) : null}
+
+            <Card className="border-border/70 shadow-none">
+              <CardHeader className="pb-2 pt-3"><CardTitle className="flex items-center gap-2 text-sm"><KeyRound className="size-4 text-primary" /> Akses pelanggan</CardTitle></CardHeader>
+              <CardContent className="space-y-2 p-3 pt-0">
+                <p className="text-[10px] leading-4 text-muted-foreground">Terbitkan ulang kode dan tautan pribadi jika pelanggan kehilangan akses. Kode lama akan dinonaktifkan.</p>
+                <Button className="h-8 w-full text-[10px]" variant="outline" disabled={!canRotateAccess || accessMutation.isPending} onClick={() => void handleRotateAccess()}>
+                  {accessMutation.isPending ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />} Buat kode & tautan baru
+                </Button>
+                {permissions.isSuccess && !canRotateAccess ? <p className="text-[9px] text-muted-foreground">Akun ini tidak memiliki hak mengelola akses pelanggan.</p> : null}
+                {rotatedAccess ? (
+                  <div className="space-y-2 rounded-lg border border-primary/25 bg-primary/[0.04] p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0"><p className="text-[9px] text-muted-foreground">Kode akses baru</p><code className="text-base font-bold tracking-widest text-primary">{rotatedAccess.accessCode}</code></div>
+                      <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => void copyValue("code", rotatedAccess.accessCode)} aria-label="Salin kode akses">{copied === "code" ? <Check className="size-4" /> : <Copy className="size-4" />}</Button>
+                    </div>
+                    {rotatedAccess.portalLinkUrl ? (
+                      <div><p className="text-[9px] text-muted-foreground">Tautan pribadi</p><p className="mt-0.5 break-all text-[10px] text-primary">{rotatedAccess.portalLinkUrl}</p><Button type="button" variant="outline" size="sm" className="mt-1.5 h-7 w-full text-[10px]" onClick={() => void copyValue("link", rotatedAccess.portalLinkUrl as string)}>{copied === "link" ? <Check className="size-3" /> : <Copy className="size-3" />} Salin tautan</Button></div>
+                    ) : null}
+                    <p className="text-[9px] text-muted-foreground">Berlaku sampai {formatDateTime(rotatedAccess.expiresAt, businessTimezone)}.</p>
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
-          ) : conversion.isError ? (
-            <Alert variant="destructive">
-              <AlertTitle>Referensi transaksi belum dapat dimuat</AlertTitle>
-              <AlertDescription>{conversion.error.message}</AlertDescription>
-            </Alert>
-          ) : null}
-<Card className="border-border/70 shadow-none">
-            <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm"><KeyRound className="size-4 text-primary" /> Akses pelanggan</CardTitle></CardHeader>
-            <CardContent className="space-y-2 p-3 pt-1">
-              <p className="text-[10px] leading-5 text-muted-foreground">Buat kode akses dan tautan pribadi baru saat pelanggan kehilangan akses. Kode sebelumnya akan dinonaktifkan.</p>
-              <Button className="h-9 w-full text-xs" variant="outline" disabled={!canRotateAccess || accessMutation.isPending} onClick={() => void handleRotateAccess()}>
-                {accessMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-                Buat kode & tautan baru
-              </Button>
-              {permissions.isSuccess && !canRotateAccess ? <p className="text-[10px] text-muted-foreground">Akun ini tidak memiliki hak untuk mengubah akses pelanggan.</p> : null}
-              {rotatedAccess ? (
-                <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/[0.04] p-3">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Kode akses baru</p>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <code className="text-lg font-bold tracking-widest text-primary">{rotatedAccess.accessCode}</code>
-                      <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => void copyValue("code", rotatedAccess.accessCode)} aria-label="Salin kode akses">
-                        {copied === "code" ? <Check className="size-4" /> : <Copy className="size-4" />}
-                      </Button>
-                    </div>
-                  </div>
-                  {rotatedAccess.portalLinkUrl ? (
-                    <div>
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Tautan pribadi pelanggan</p>
-                      <p className="mt-1 break-all text-[11px] text-primary">{rotatedAccess.portalLinkUrl}</p>
-                      <Button type="button" variant="outline" size="sm" className="mt-2 h-8 w-full text-xs" onClick={() => void copyValue("link", rotatedAccess.portalLinkUrl as string)}>
-                        {copied === "link" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} Salin tautan pribadi
-                      </Button>
-                    </div>
-                  ) : null}
-                  <p className="text-[10px] text-muted-foreground">Berlaku sampai {formatDateTime(rotatedAccess.expiresAt, businessTimezone)}. Bagikan melalui kanal pribadi; jangan tempel pada QR admin.</p>
+
+            <Card className="border-border/70 shadow-none">
+              <CardHeader className="pb-2 pt-3"><CardTitle className="flex items-center gap-2 text-sm"><Clipboard className="size-4 text-primary" /> QR admin</CardTitle></CardHeader>
+              <CardContent className="flex items-center gap-3 p-3 pt-0">
+                {qrUrl ? (
+                  <div className="grid size-24 shrink-0 place-items-center rounded-lg border bg-white p-1.5"><img src={qrUrl} alt={"QR admin reservasi " + detail.reference_code} className="size-full object-contain" /></div>
+                ) : <div className="grid size-24 shrink-0 place-items-center rounded-lg border border-dashed text-[9px] text-muted-foreground">Menyiapkan QR</div>}
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] leading-4 text-muted-foreground">QR hanya dapat dibuka admin setelah masuk ke akun.</p>
+                  <Button type="button" variant="outline" size="sm" className="mt-2 h-8 w-full text-[10px]" disabled={!adminUrl} onClick={() => void copyValue("admin-url", adminUrl)}>{copied === "admin-url" ? <Check className="size-3" /> : <Copy className="size-3" />} Salin tautan admin</Button>
                 </div>
-              ) : null}
-            </CardContent>
-          </Card>
-<Card className="border-border/70 shadow-none">
-            <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm"><Clipboard className="size-4 text-primary" /> QR admin</CardTitle></CardHeader>
-            <CardContent className="space-y-2 p-3 pt-1">
-              {qrUrl ? (
-                <div className="flex justify-center rounded-xl border border-border bg-white p-3">
-                  <img src={qrUrl} alt={"QR admin untuk reservasi " + detail.reference_code} className="size-44 object-contain" />
-                </div>
-              ) : <div className="grid h-44 place-items-center rounded-xl border border-dashed text-xs text-muted-foreground">QR sedang disiapkan…</div>}
-              <p className="text-[10px] leading-5 text-muted-foreground">QR ini hanya dapat dibuka oleh admin setelah masuk ke akun.</p>
-              <Button type="button" variant="outline" size="sm" className="h-8 w-full text-xs" disabled={!adminUrl} onClick={() => void copyValue("admin-url", adminUrl)}>
-                {copied === "admin-url" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} Salin tautan detail admin
-              </Button>
-            </CardContent>
-          </Card>
-<Card className="border-border/70 shadow-none">
-            <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm"><ShoppingBag className="size-4 text-primary" /> Lanjutkan transaksi</CardTitle></CardHeader>
-            <CardContent className="space-y-2 p-3 pt-1">
-              {conversion.data ? (
-                <p className="text-[10px] leading-5 text-muted-foreground">Reservasi ini sudah menjadi transaksi. Lanjutkan penetapan unit dan serah-terima melalui halaman Penyewaan bila diperlukan.</p>
-              ) : (
-                <>
-                  <p className="text-[10px] leading-5 text-muted-foreground">Halaman Penyewaan akan dibuka dengan data pelanggan dan barang dari reservasi. Petugas mengisi waktu serah-terima; tarif, promo, dan ketersediaan diperiksa kembali saat transaksi dibuat.</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-9 w-full text-xs"
-                    disabled={!canReview || detail.workflow_status !== "ready_for_checkout" || pendingChanges.length > 0}
-                    asChild
-                  >
-                    <Link to={paths.penyewaan + "/walk-in?smart_booking_id=" + encodeURIComponent(detail.smart_booking_id)}>
-                      <ExternalLink className="size-3.5" /> Siapkan transaksi
-                    </Link>
-                  </Button>
-                </>
-              )}
-              <p className="text-[10px] leading-4 text-muted-foreground">Tidak ada unit fisik atau kapasitas yang dikunci oleh website booking.</p>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
           </div>
         </TabsContent>
       </Tabs>

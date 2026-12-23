@@ -1,11 +1,8 @@
 export default async function rentalDetailUx({ page, capture }) {
   if (page.url().endsWith("/penyewaan") || page.url().endsWith("/penyewaan/")) {
-    const firstRentalNumber = page.getByText(/^RNT-\d{4}-\d+$/, { exact: true }).first();
-    await firstRentalNumber.waitFor({ state: "visible", timeout: 15000 });
-    await firstRentalNumber.click();
-    const detailButton = page.getByRole("link", { name: "Lihat Detail Sewa" }).first();
-    await detailButton.waitFor({ state: "visible", timeout: 10000 });
-    await detailButton.click();
+    const firstRentalCard = page.locator('a[aria-label^="Buka detail penyewaan"]').first();
+    await firstRentalCard.waitFor({ state: "visible", timeout: 15000 });
+    await firstRentalCard.click();
     await page.waitForURL((url) => /^\/penyewaan\/[^/]+$/.test(url.pathname), { timeout: 10000 });
   }
 
@@ -30,7 +27,7 @@ export default async function rentalDetailUx({ page, capture }) {
     throw new Error("Section progressive disclosure kurang dari 3.");
   }
 
-  for (const label of ["Daftar Penyewaan", "Status Pengembalian", "Detail Penyewaan"]) {
+  for (const label of ["Daftar Penyewaan", "Status Pengembalian", "Detail Transaksi"]) {
     const summary = page.locator("details > summary").filter({ hasText: label }).first();
     await summary.waitFor({ state: "visible", timeout: 10000 });
   }

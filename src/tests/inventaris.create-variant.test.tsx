@@ -11,6 +11,10 @@ const inventoryMock = vi.hoisted(() => ({
   listInventoryVariants: vi.fn(),
   reconcileInventoryCommand: vi.fn(),
   registerInventoryUnits: vi.fn(),
+  inventoryUnitDisplayLabel: vi.fn((code: string) => {
+    const sequence = code.trim().match(/(?:^|[-_/ ])(\d+)$/)?.[1];
+    return sequence ? "Unit " + Number(sequence) : "Unit fisik";
+  }),
 }));
 const catalogMock = vi.hoisted(() => ({
   createCatalogVariant: vi.fn(),
@@ -88,7 +92,7 @@ describe("Inventaris unit registration variant creation", () => {
     fireEvent.change(screen.getByLabelText("Warna"), { target: { value: "Hitam" } });
     fireEvent.change(screen.getByLabelText("Kapasitas / Ukuran"), { target: { value: "4 orang" } });
 
-    expect(screen.getByText("Varian baru akan menjadi bagian dari barang induk ini. Tidak ada barang katalog baru yang dibuat.")).toBeInTheDocument();
+    expect(screen.getByText("Varian baru akan ditambahkan ke barang yang dipilih.")).toBeInTheDocument();
     expect(screen.getByText("Warna Hitam · Kapasitas/Ukuran 4 orang")).toBeInTheDocument();
 
     await proceedToReview();

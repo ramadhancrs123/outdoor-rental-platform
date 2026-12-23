@@ -1,10 +1,9 @@
 import { createClientId } from "@/lib/client-id";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Info, MoreVertical, Wrench } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, ClipboardCheck, Package, Search, Wrench } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -96,6 +95,21 @@ export function PerawatanCreate() {
     [units.data, unitId],
   );
 
+  const manualUnitCandidates = units.data;
+  const manualUnitGroups = useMemo(() => {
+    const groups = new Map<string, NonNullable<typeof manualUnitCandidates>>();
+    for (const unit of manualUnitCandidates ?? []) {
+      if (unit.status !== "ready") continue;
+      const key = [unit.barang_nama ?? "Barang tidak dikenal", unit.varian_nama ?? ""].join("::");
+      const group = groups.get(key) ?? [];
+      group.push(unit);
+      groups.set(key, group);
+    }
+    return Array.from(groups.entries())
+      .map(([key, items]) => ({ key, barang: items[0]?.barang_nama ?? "Barang", varian: items[0]?.varian_nama ?? null, items }))
+      .sort((left, right) => (left.barang + (left.varian ?? "")).localeCompare(right.barang + (right.varian ?? ""), "id"));
+  }, [manualUnitCandidates]);
+
   useEffect(() => {
     if (selectedInspection) {
       setUnitId(selectedInspection.unit_barang_id);
@@ -118,11 +132,15 @@ export function PerawatanCreate() {
   const selectedUnitLabel =
     source === "inspection"
       ? selectedInspection
-        ? selectedInspection.kode_unit + " · " + (selectedInspection.barang_nama ?? "Barang") + (selectedInspection.varian_nama ? " · " + selectedInspection.varian_nama : "")
+        ? (selectedInspection.barang_nama ?? "Barang") + (selectedInspection.varian_nama ? " · " + selectedInspection.varian_nama : "")
         : ""
       : selectedManualUnit
-        ? selectedManualUnit.kode_unit + " · " + (selectedManualUnit.barang_nama ?? "Barang")
+        ? (selectedManualUnit.barang_nama ?? "Barang") + (selectedManualUnit.varian_nama ? " · " + selectedManualUnit.varian_nama : "")
         : "";
+  const selectedUnitCode = source === "inspection"
+    ? selectedInspection?.kode_unit ?? ""
+    : selectedManualUnit?.kode_unit ?? "";
+
 
   const sourceReady =
     source === "inspection"
@@ -185,53 +203,42 @@ export function PerawatanCreate() {
   const stepLabels = ["Sumber & Unit", "Detail Pekerjaan", "Tinjau"];
 
   const renderSource = () => (
-    <div className="space-y-5">
-      <div>
-        <p className="text-sm font-semibold">Mulai Perawatan</p>
-        <p className="mt-1 text-sm text-muted-foreground">Pilih hasil pemeriksaan atau pilih unit langsung. Setelah unit dipilih, lanjutkan ke detail pekerjaan.</p>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
+    <div className="space-y-3.5">
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted/55 p-1" role="group" aria-label="Asal perawatan">
         <button
           type="button"
-          className={`rounded-2xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${source === "inspection" ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : "hover:bg-accent/30"}`}
+          aria-pressed={source === "inspection"}
           onClick={() => { setSource("inspection"); setUnitId(""); }}
+          className={["flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-[10px] font-semibold transition-colors sm:text-xs", source === "inspection" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"].join(" ")}
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="grid size-10 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><CheckCircle2 className="size-5" /></div>
-            {source === "inspection" ? <Badge className="rounded-full">Dipilih</Badge> : null}
-          </div>
-          <p className="mt-3 font-semibold">Dari hasil pemeriksaan</p>
-          <p className="mt-1 text-sm leading-5 text-muted-foreground">Pilih pemeriksaan yang menemukan kondisi yang perlu ditangani.</p>
+          <ClipboardCheck className="size-3.5 shrink-0" />
+          <span className="truncate">Dari Pemeriksaan</span>
         </button>
-
         <button
           type="button"
-          className={`rounded-2xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${source === "manual" ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : "hover:bg-accent/30"}`}
+          aria-pressed={source === "manual"}
           onClick={() => { setSource("manual"); setInspectionId(""); setUnitId(""); }}
+          className={["flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-[10px] font-semibold transition-colors sm:text-xs", source === "manual" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"].join(" ")}
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="grid size-10 place-items-center rounded-xl bg-slate-100 text-slate-700"><Wrench className="size-5" /></div>
-            {source === "manual" ? <Badge className="rounded-full">Dipilih</Badge> : null}
-          </div>
-          <p className="mt-3 font-semibold">Pilih unit langsung</p>
-          <p className="mt-1 text-sm leading-5 text-muted-foreground">Gunakan jalur ini bila perawatan perlu dibuat tanpa hasil pemeriksaan.</p>
+          <Wrench className="size-3.5 shrink-0" />
+          <span className="truncate">Pilih Unit Langsung</span>
         </button>
       </div>
-
-      <Alert>
-        <Info className="size-4" />
-        <AlertTitle>Pilih unit dengan cara yang sederhana</AlertTitle>
-        <AlertDescription>
-          Ketik kode unit atau nama barang untuk mempersempit pilihan. Jalur langsung hanya menampilkan unit yang saat ini Siap Disewakan.
-        </AlertDescription>
-      </Alert>
 
       {source === "inspection" ? (
-        <div className="space-y-3">
-          <label className="grid gap-2 text-sm font-medium" htmlFor="inspection-search">Cari pemeriksaan</label>
-          <Input id="inspection-search" value={inspectionSearch} onChange={(e) => setInspectionSearch(e.target.value)} placeholder="Nomor pemeriksaan, kode unit, atau temuan..." />
-          <div className="grid gap-2">
+        <div className="space-y-2.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              id="inspection-search"
+              value={inspectionSearch}
+              onChange={(e) => setInspectionSearch(e.target.value)}
+              placeholder="Cari nama barang, unit, atau temuan..."
+              className="h-10 rounded-xl border-border/70 bg-background pl-9 text-xs shadow-none sm:text-sm"
+              autoComplete="off"
+            />
+          </div>
+          <div className="max-h-[min(42vh,360px)] space-y-1.5 overflow-y-auto overscroll-contain rounded-xl border border-border/70 bg-muted/15 p-1.5" data-testid="maintenance-inspection-picker">
             {(inspections.data ?? []).map((item) => {
               const selected = item.pemeriksaan_id === inspectionId;
               return (
@@ -239,149 +246,174 @@ export function PerawatanCreate() {
                   key={item.pemeriksaan_id}
                   type="button"
                   onClick={() => setInspectionId(item.pemeriksaan_id)}
-                  className={[
-                    "rounded-2xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    selected ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : "hover:bg-accent/25",
-                  ].join(" ")}
+                  className={["flex w-full min-w-0 items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected ? "border-primary/50 bg-primary/[0.055]" : "border-transparent bg-card hover:border-border hover:bg-accent/30"].join(" ")}
                   aria-pressed={selected}
                 >
-                  <div className="flex items-start gap-3">
-                    <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700"><Wrench className="size-5" /></div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-semibold">{item.kode_unit}</p>
-                        <Badge variant={selected ? "default" : "outline"} className="rounded-full">{item.finding_count} temuan</Badge>
-                        {selected ? <Badge variant="secondary" className="rounded-full">Dipilih</Badge> : null}
-                      </div>
-                      <p className="text-sm text-muted-foreground">{item.barang_nama ?? "-"}{item.varian_nama ? " · " + item.varian_nama : ""}</p>
-                      <p className="mt-2 line-clamp-2 text-sm">{item.finding_summary ?? "Temuan pemeriksaan tersedia."}</p>
-                      <p className="mt-2 text-xs text-muted-foreground">{formatMaintenanceDateTime(item.diperiksa_at)} · {semanticMaintenanceLabel(item.keputusan_operasional)}</p>
-                    </div>
-                  </div>
+                  <span className={["grid size-8 shrink-0 place-items-center rounded-lg", selected ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"].join(" ")}>
+                    {selected ? <Check className="size-4" /> : <Wrench className="size-4" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">{item.barang_nama ?? "Barang tidak ditemukan"}{item.varian_nama ? " · " + item.varian_nama : ""}</span>
+                      <span className="shrink-0 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:text-amber-300">{item.finding_count} temuan</span>
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{item.kode_unit} · {semanticMaintenanceLabel(item.keputusan_operasional)}</span>
+                    {item.finding_summary ? <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{item.finding_summary}</span> : null}
+                  </span>
+                  <span className="shrink-0 text-[9px] text-muted-foreground">{formatMaintenanceDateTime(item.diperiksa_at)}</span>
                 </button>
               );
             })}
+            {inspections.isPending ? <div className="px-3 py-6 text-center text-xs text-muted-foreground">Memuat hasil pemeriksaan…</div> : null}
+            {!inspections.isPending && inspections.data?.length === 0 ? <div className="px-3 py-6 text-center text-xs text-muted-foreground">Tidak ada hasil pemeriksaan yang perlu diteruskan.</div> : null}
           </div>
-          {inspections.isPending ? <div className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">Mencari hasil pemeriksaan…</div> : null}
-          {!inspections.isPending && inspections.data?.length === 0 ? (
-            <div className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">Belum ada hasil pemeriksaan yang tersedia untuk dibuatkan perawatan.</div>
-          ) : null}
         </div>
       ) : (
-        <div className="space-y-3">
-          <label className="grid gap-2 text-sm font-medium" htmlFor="unit-search">Cari unit</label>
-          <Input id="unit-search" value={unitSearch} onChange={(e) => setUnitSearch(e.target.value)} placeholder="Ketik kode unit atau nama barang…" />
-          <div className="grid gap-2 sm:grid-cols-2">
-            {(units.data ?? []).filter((item) => item.status === "ready").map((item) => {
-              const selected = item.unit_barang_id === unitId;
-              return (
-                <button
-                  key={item.unit_barang_id}
-                  type="button"
-                  onClick={() => setUnitId(item.unit_barang_id)}
-                  className={[
-                    "rounded-2xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    selected ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : "hover:bg-accent/25",
-                  ].join(" ")}
-                  aria-pressed={selected}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-semibold">{item.kode_unit}</p>
-                      <p className="mt-1 text-sm text-muted-foreground">{item.barang_nama ?? "Barang"}</p>
-                    </div>
-                    <Badge variant={selected ? "default" : "secondary"} className="rounded-full">Siap Disewakan</Badge>
-                  </div>
-                </button>
-              );
-            })}
+        <div className="space-y-2.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              id="unit-search"
+              value={unitSearch}
+              onChange={(e) => setUnitSearch(e.target.value)}
+              placeholder="Cari barang, varian, atau kode unit..."
+              className="h-10 rounded-xl border-border/70 bg-background pl-9 text-xs shadow-none sm:text-sm"
+              autoComplete="off"
+            />
           </div>
-          {units.isPending ? <div className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">Mencari unit…</div> : null}
-          {!units.isPending && (units.data ?? []).filter((item) => item.status === "ready").length === 0 ? (
-            <div className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">Tidak ada unit Siap Disewakan yang cocok. Coba kata kunci lain.</div>
-          ) : null}
-          {selectedManualUnit ? <Badge variant="secondary" className="rounded-full">Unit dipilih · Siap Disewakan</Badge> : null}
+          <div className="max-h-[min(42vh,360px)] space-y-1.5 overflow-y-auto overscroll-contain rounded-xl border border-border/70 bg-muted/15 p-1.5" data-testid="maintenance-unit-picker">
+            {manualUnitGroups.map((group) => (
+              <details
+                key={group.key}
+                open={group.items.some((item) => item.unit_barang_id === unitId)}
+                data-testid="maintenance-unit-group"
+                className="overflow-hidden rounded-lg border border-transparent bg-card open:border-border/70"
+              >
+                <summary className="flex cursor-pointer list-none items-center gap-2.5 px-2.5 py-2.5 outline-none transition-colors hover:bg-accent/25 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Package className="size-4" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[12px] font-semibold">{group.barang}{group.varian ? " · " + group.varian : ""}</span>
+                    <span className="mt-0.5 block text-[9px] text-muted-foreground">{group.items.length} unit siap disewakan</span>
+                  </span>
+                  <span className="rounded-full bg-emerald-500/10 px-2 py-1 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">{group.items.length}</span>
+                </summary>
+                <div className="space-y-1 border-t border-border/60 bg-muted/15 p-1.5">
+                  {group.items.map((item) => {
+                    const selected = item.unit_barang_id === unitId;
+                    return (
+                      <button
+                        key={item.unit_barang_id}
+                        type="button"
+                        onClick={() => setUnitId(item.unit_barang_id)}
+                        aria-pressed={selected}
+                        className={["flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected ? "bg-primary/10 text-primary" : "bg-card hover:bg-accent/40"].join(" ")}
+                      >
+                        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">{selected ? <Check className="size-3.5" /> : <Wrench className="size-3.5" />}</span>
+                        <span className="min-w-0 flex-1 truncate text-[10px] font-medium">{item.kode_unit}</span>
+                        <span className="shrink-0 text-[9px] font-semibold">{selected ? "Dipilih" : "Pilih unit"}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            ))}
+            {units.isPending ? <div className="px-3 py-6 text-center text-xs text-muted-foreground">Memuat unit…</div> : null}
+            {!units.isPending && manualUnitGroups.length === 0 ? <div className="px-3 py-6 text-center text-xs text-muted-foreground">Tidak ada unit siap yang cocok dengan pencarian.</div> : null}
+          </div>
         </div>
       )}
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
-        <Button asChild variant="outline" className="rounded-xl"><Link to={paths.perawatan}><ArrowLeft />Batal</Link></Button>
-        <Button className="rounded-xl sm:min-w-48" disabled={!sourceReady} onClick={() => setStep(2)}>Lanjut ke Detail <ArrowRight /></Button>
+      {sourceReady ? (
+        <div className="flex min-w-0 items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.055] px-3 py-2">
+          <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[11px] font-semibold">{selectedUnitLabel}</p>
+            <p className="truncate text-[9px] text-muted-foreground">{selectedUnitCode} · {source === "inspection" ? "Dari pemeriksaan" : "Unit siap disewakan"}</p>
+          </div>
+          <span className="shrink-0 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">Dipilih</span>
+        </div>
+      ) : null}
+
+      <div className="flex gap-2 border-t border-border/60 pt-3">
+        <Button asChild variant="outline" className="h-10 flex-1 rounded-xl text-xs sm:flex-none"><Link to={paths.perawatan}><ArrowLeft className="size-4" />Batal</Link></Button>
+        <Button className="h-10 flex-1 rounded-xl text-xs sm:flex-none sm:min-w-44" disabled={!sourceReady} onClick={() => setStep(2)}>Lanjut <ArrowRight className="size-4" /></Button>
       </div>
     </div>
   );
 
+
   const renderDetail = () => (
-    <div className="space-y-5">
-      <div className="rounded-2xl border bg-muted/15 p-4">
-        <div className="flex items-start gap-3">
-          <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-background"><Wrench className="size-5 text-primary" /></div>
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold">{selectedUnitLabel || "Unit belum dipilih"}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{source === "inspection" ? "Asal · Pemeriksaan" : "Asal · Perawatan Manual"}</p>
-          </div>
-          <Badge variant={source === "inspection" ? "secondary" : "outline"} className="rounded-full">{source === "inspection" ? "Pemeriksaan" : "Manual"}</Badge>
+    <div className="space-y-3.5">
+      <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/70 bg-muted/20 px-3 py-2.5">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Wrench className="size-4" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[12px] font-semibold">{selectedUnitLabel || "Unit belum dipilih"}</p>
+          <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{selectedUnitCode} · {source === "inspection" ? "Pemeriksaan" : "Manual"}</p>
         </div>
+        <button type="button" className="shrink-0 text-[10px] font-semibold text-primary" onClick={() => setStep(1)}>Ubah</button>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[180px_minmax(0,1fr)]">
+      <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]">
         <label className="grid gap-2 text-sm font-medium">Jenis Perawatan
-          <select className="h-11 rounded-xl border bg-background px-3" value={type} onChange={(e) => setType(e.target.value)}><option value="repair">Perbaikan</option><option value="cleaning">Pembersihan</option><option value="replacement">Penggantian</option><option value="inspection_follow_up">Tindak lanjut pemeriksaan</option><option value="other">Lainnya</option></select>
+          <select className="h-10 rounded-xl border border-border/70 bg-background px-3 text-xs" value={type} onChange={(e) => setType(e.target.value)}><option value="repair">Perbaikan</option><option value="cleaning">Pembersihan</option><option value="replacement">Penggantian</option><option value="inspection_follow_up">Tindak lanjut pemeriksaan</option><option value="other">Lainnya</option></select>
         </label>
         <label className="grid gap-2 text-sm font-medium">Deskripsi Pekerjaan
-          <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Contoh: Ganti resleting sisi kiri dan uji buka-tutup." rows={4} />
+          <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Contoh: Ganti resleting sisi kiri dan uji buka-tutup." rows={3} className="min-h-[88px] rounded-xl text-xs" />
         </label>
       </div>
 
       <label className="grid gap-2 text-sm font-medium">Pelaksana
-        <Input value={executor} onChange={(e) => setExecutor(e.target.value)} placeholder="Nama pelaksana" />
+        <Input value={executor} onChange={(e) => setExecutor(e.target.value)} placeholder="Nama pelaksana" className="h-10 rounded-xl text-xs" />
       </label>
 
       <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
         <label className="grid gap-2 text-sm font-medium">Biaya Perawatan
-          <Input type="number" min="0" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="150000" />
+          <Input type="number" min="0" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="Biaya (opsional)" className="h-10 rounded-xl text-xs" />
         </label>
         <label className="grid gap-2 text-sm font-medium">Mata Uang
-          <Input value="IDR" readOnly />
+          <Input value="IDR" readOnly className="h-10 rounded-xl text-xs" />
         </label>
       </div>
 
       <label className="grid gap-2 text-sm font-medium">
         {source === "inspection" ? "Catatan" : "Alasan perawatan manual *"}
-        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={source === "inspection" ? "Catatan pekerjaan atau konteks tambahan" : "Jelaskan alasan perawatan dibuat tanpa mengacu pada Pemeriksaan"} rows={4} required={source === "manual"} />
+        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={source === "inspection" ? "Catatan tambahan (opsional)" : "Alasan perawatan manual"} rows={2} className="min-h-[70px] rounded-xl text-xs" required={source === "manual"} />
       </label>
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
-        <Button variant="outline" className="rounded-xl" onClick={() => setStep(1)}><ArrowLeft />Kembali</Button>
-        <Button className="rounded-xl sm:min-w-48" disabled={!detailReady || (source === "manual" && !notes.trim())} onClick={() => setStep(3)}>Lanjut ke Tinjauan <ArrowRight /></Button>
+      <div className="flex gap-2 border-t border-border/60 pt-3">
+        <Button variant="outline" className="h-10 flex-1 rounded-xl text-xs" onClick={() => setStep(1)}><ArrowLeft className="size-4" />Kembali</Button>
+        <Button className="h-10 flex-1 rounded-xl text-xs" disabled={!detailReady || (source === "manual" && !notes.trim())} onClick={() => setStep(3)}>Tinjau <ArrowRight className="size-4" /></Button>
       </div>
     </div>
   );
 
   const renderReview = () => (
-    <div className="space-y-5">
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Card className="rounded-2xl">
-          <CardHeader><CardTitle className="text-base">Unit</CardTitle></CardHeader>
-          <CardContent><p className="font-semibold">{selectedUnitLabel}</p><p className="mt-1 text-sm text-muted-foreground">{source === "inspection" ? "Asal " + (selectedInspection?.pemeriksaan_id ?? "-") : "Perawatan Manual · unit Siap Disewakan"}</p></CardContent>
-        </Card>
-        <Card className="rounded-2xl">
-          <CardHeader><CardTitle className="text-base">Pekerjaan</CardTitle></CardHeader>
-          <CardContent><p className="font-semibold">{semanticMaintenanceLabel(type)}</p><p className="mt-1 text-sm text-muted-foreground whitespace-pre-wrap">{description}</p></CardContent>
-        </Card>
+    <div className="space-y-3.5">
+      <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
+        <div className="flex items-center gap-2.5 px-3 py-3">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Package className="size-4" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[12px] font-semibold">{selectedUnitLabel}</p>
+            <p className="truncate text-[10px] text-muted-foreground">{selectedUnitCode} · {source === "inspection" ? "Dari pemeriksaan" : "Perawatan manual"}</p>
+          </div>
+          <button type="button" onClick={() => setStep(1)} className="text-[10px] font-semibold text-primary">Ubah</button>
+        </div>
+        <div className="border-t border-border/60 px-3 py-3">
+          <p className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Jenis pekerjaan</p>
+          <p className="mt-0.5 text-[12px] font-semibold">{semanticMaintenanceLabel(type)}</p>
+          <p className="mt-1 whitespace-pre-wrap text-[11px] leading-4 text-muted-foreground">{description}</p>
+        </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl border p-4"><p className="text-xs text-muted-foreground">Pelaksana</p><p className="mt-1 font-semibold">{executor}</p></div>
-        <div className="rounded-2xl border p-4"><p className="text-xs text-muted-foreground">Biaya Perawatan</p><p className="mt-1 font-semibold">{cost ? new Intl.NumberFormat("id-ID").format(Number(cost)) + " IDR" : "Belum dicatat"}</p></div>
-        <div className="rounded-2xl border p-4 sm:col-span-2"><p className="text-xs text-muted-foreground">{source === "inspection" ? "Catatan" : "Alasan perawatan manual"}</p><p className="mt-1 whitespace-pre-wrap text-sm">{notes || "-"}</p></div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-xl border border-border/70 px-3 py-2.5"><p className="text-[9px] text-muted-foreground">Pelaksana</p><p className="mt-0.5 truncate text-[11px] font-semibold">{executor || "-"}</p></div>
+        <div className="rounded-xl border border-border/70 px-3 py-2.5"><p className="text-[9px] text-muted-foreground">Biaya</p><p className="mt-0.5 truncate text-[11px] font-semibold">{cost ? new Intl.NumberFormat("id-ID").format(Number(cost)) + " IDR" : "Belum dicatat"}</p></div>
+        <div className="col-span-2 rounded-xl border border-border/70 px-3 py-2.5"><p className="text-[9px] text-muted-foreground">{source === "inspection" ? "Catatan" : "Alasan perawatan manual"}</p><p className="mt-0.5 whitespace-pre-wrap text-[11px]">{notes || "-"}</p></div>
       </div>
-
-      <Alert>
-        <Info className="size-4" />
-        <AlertTitle>Tinjauan sebelum membuat</AlertTitle>
-        <AlertDescription>Data akan dibuat sebagai <strong>Direncanakan</strong>. Perawatan selesai tidak otomatis membuat unit menjadi Siap Disewakan.</AlertDescription>
-      </Alert>
+      <div className="flex items-start gap-2 rounded-xl bg-amber-500/[0.07] px-3 py-2.5 text-[10px] leading-4 text-amber-900 dark:text-amber-200">
+        <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" />
+        <p>Perawatan dibuat dengan status <strong>Direncanakan</strong>. Unit tetap perlu diverifikasi sebelum siap disewakan.</p>
+      </div>
 
       {errorFeedback ? (
         <Alert variant="destructive">
@@ -400,9 +432,9 @@ export function PerawatanCreate() {
 
       <div className="sticky bottom-2 z-20 rounded-2xl border bg-background/95 p-2 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-          <Button variant="outline" className="rounded-xl" onClick={() => setStep(2)}><ArrowLeft />Kembali</Button>
-          <Button className="rounded-xl sm:min-w-56" disabled={!reviewReady || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? "Menyimpan..." : <>Buat Perawatan <Check /></>}
+          <Button variant="outline" className="h-10 rounded-xl px-3 text-xs" onClick={() => setStep(2)}><ArrowLeft className="size-4" />Kembali</Button>
+          <Button className="h-10 rounded-xl text-xs sm:min-w-52" disabled={!reviewReady || mutation.isPending} onClick={() => mutation.mutate()}>
+            {mutation.isPending ? "Menyimpan..." : <>Buat Perawatan <Check className="size-4" /></>}
           </Button>
         </div>
       </div>
@@ -410,32 +442,47 @@ export function PerawatanCreate() {
   );
 
   return (
-    <div className="space-y-4 pb-28 lg:pb-10">
-      <header className="flex items-center justify-between gap-3">
-        <Button asChild variant="ghost" className="-ml-3 rounded-xl"><Link to={paths.perawatan}><ArrowLeft /></Link></Button>
-        <div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">Perawatan</p><h1 className="text-2xl font-bold tracking-tight">Buat Perawatan</h1></div>
-        <div className="flex items-center gap-2"><Badge variant="secondary" className="hidden rounded-full sm:inline-flex">Usaha · {context.data.usahaNama}</Badge><Button type="button" variant="ghost" size="icon" className="rounded-xl" aria-label="Menu perawatan"><MoreVertical /></Button></div>
+    <div className="mx-auto w-full max-w-4xl space-y-3.5 pb-24 lg:pb-10">
+      <header className="flex min-w-0 items-center gap-2.5">
+        <Button asChild variant="outline" size="icon" className="size-9 shrink-0 rounded-xl" aria-label="Kembali ke Perawatan">
+          <Link to={paths.perawatan}><ArrowLeft className="size-4" /></Link>
+        </Button>
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] font-medium text-muted-foreground">Perawatan</p>
+          <h1 className="truncate text-[20px] font-bold leading-6 tracking-tight sm:text-[23px]">Buat Perawatan</h1>
+        </div>
+        <span className="hidden shrink-0 rounded-full border border-border/70 bg-card px-3 py-1.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">{context.data.usahaNama}</span>
       </header>
 
-      <div className="rounded-2xl border bg-card p-2">
+      <div className="rounded-xl border border-border/70 bg-card p-2">
         <div className="grid grid-cols-3 gap-1">
           {stepLabels.map((label, index) => {
             const current = index + 1;
             const active = current === step;
             const done = current < step;
             return (
-              <button key={label} type="button" className={`min-h-16 rounded-xl px-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "bg-primary text-primary-foreground" : done ? "bg-primary/10 text-primary" : "text-muted-foreground"}`} onClick={() => { if (current < step) setStep(current); }}>
-                <div className="mx-auto grid size-7 place-items-center rounded-full bg-background/80 text-xs font-semibold sm:mx-0 sm:inline-grid">{done ? <Check className="size-3.5" /> : current}</div>
-                <span className="mt-1 block text-[11px] font-semibold leading-tight sm:inline sm:ml-2 sm:text-sm">{label}</span>
+              <button
+                key={label}
+                type="button"
+                aria-current={active ? "step" : undefined}
+                className={["flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-1.5 py-2 text-[10px] font-semibold transition-colors sm:gap-2 sm:px-2 sm:text-xs", active ? "bg-primary text-primary-foreground" : done ? "bg-primary/10 text-primary" : "text-muted-foreground"].join(" ")}
+                onClick={() => { if (current < step) setStep(current); }}
+              >
+                <span className={["grid size-5 shrink-0 place-items-center rounded-full text-[9px]", active ? "bg-primary-foreground/15" : done ? "bg-primary/10" : "bg-muted"].join(" ")}>
+                  {done ? <Check className="size-3" /> : current}
+                </span>
+                <span className="truncate">{label}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      <Card className="rounded-2xl shadow-sm">
-        <CardHeader><CardTitle className="text-base">{stepLabels[step - 1]}</CardTitle></CardHeader>
-        <CardContent>{step === 1 ? renderSource() : step === 2 ? renderDetail() : renderReview()}</CardContent>
+      <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+        <CardHeader className="border-b border-border/60 px-3.5 py-3 sm:px-4">
+          <CardTitle className="text-[13px] font-bold">{stepLabels[step - 1]}</CardTitle>
+        </CardHeader>
+        <CardContent className="p-3.5 sm:p-4">{step === 1 ? renderSource() : step === 2 ? renderDetail() : renderReview()}</CardContent>
       </Card>
     </div>
   );

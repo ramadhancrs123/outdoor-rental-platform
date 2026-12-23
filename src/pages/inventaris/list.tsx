@@ -21,7 +21,7 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { createClientId } from "@/lib/client-id";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -48,10 +48,13 @@ import {
   listInventoryPackageAvailability,
   listInventoryProductOverview,
   listInventoryProducts,
+  listInventoryUnitMediaForUnits,
   listInventoryUnits,
+  inventoryUnitDisplayLabel,
   listInventoryVariants,
   type InventoryListFilters,
   type InventoryProductOverview,
+  type InventoryUnit,
 } from "@/features/inventaris";
 import { getCatalogProduct, setCatalogProductStatus } from "@/features/katalog";
 import { formatInventoryDateTime } from "@/features/inventaris";
@@ -60,7 +63,6 @@ import {
   InventoryStatusBadge,
   QrLookupDialog,
   UnitCard,
-  UnitIdentity,
 } from "@/components/inventaris/inventory-ui";
 import { paths } from "@/routes/paths";
 import { InventoryPackageAvailabilityView } from "@/components/inventaris/package-availability";
@@ -87,7 +89,9 @@ function InventoryProductActions({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
         <DropdownMenuItem asChild><Link to={paths.inventarisBarang + "/" + product.barang_id}>Buka detail</Link></DropdownMenuItem>
-        <DropdownMenuItem asChild><Link to={paths.inventaris + "?mode=units&barangId=" + product.barang_id}>Lihat unit fisik</Link></DropdownMenuItem>
+        {product.status === "active" ? (
+          <DropdownMenuItem asChild><Link to={paths.inventaris + "?mode=units&barangId=" + product.barang_id}>Lihat unit fisik</Link></DropdownMenuItem>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild><Link to={paths.katalog + "/show/" + product.barang_id}>Buka katalog</Link></DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -122,6 +126,7 @@ export function InventoryList() {
   const [productSearch, setProductSearch] = useState("");
   const [productCategory, setProductCategory] = useState("all");
   const [productStatusFilter, setProductStatusFilter] = useState<"all" | "ready" | "rented" | "attention">("all");
+  const [productCatalogStatus, setProductCatalogStatus] = useState<"active" | "inactive">("active");
   const [productVariantFilter, setProductVariantFilter] = useState("all");
   const [productPage, setProductPage] = useState(1);
   const [productPageSize, setProductPageSize] = useState(12);
@@ -153,9 +158,10 @@ export function InventoryList() {
       setStatusTarget(null);
       toast.success(variables.status === "inactive" ? "Barang dinonaktifkan." : "Barang diaktifkan.");
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["inventaris", "product-overview"] }),
-        queryClient.invalidateQueries({ queryKey: ["inventaris", "products"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventaris"] }),
         queryClient.invalidateQueries({ queryKey: ["katalog"] }),
+        queryClient.invalidateQueries({ queryKey: ["akasha-smart-booking"] }),
+        queryClient.invalidateQueries({ queryKey: ["penyewaan"] }),
       ]);
     },
     onError: (error) => {
@@ -164,9 +170,10 @@ export function InventoryList() {
         setStatusTarget(null);
         toast.error("Hasil perubahan belum dapat dipastikan. Daftar barang sedang diperbarui; periksa status sebelum mencoba kembali.");
         void Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["inventaris", "product-overview"] }),
-          queryClient.invalidateQueries({ queryKey: ["inventaris", "products"] }),
+          queryClient.invalidateQueries({ queryKey: ["inventaris"] }),
           queryClient.invalidateQueries({ queryKey: ["katalog"] }),
+          queryClient.invalidateQueries({ queryKey: ["akasha-smart-booking"] }),
+          queryClient.invalidateQueries({ queryKey: ["penyewaan"] }),
         ]);
         return;
       }
@@ -183,26 +190,36 @@ export function InventoryList() {
   const products = useQuery({
     queryKey: ["inventaris", "products", context.data?.usahaId],
     queryFn: () => listInventoryProducts(context.data!.usahaId),
-    enabled: Boolean(context.data?.usahaId && viewMode === "products"),
+    enabled: Boolean(context.data?.usahaId && (viewMode === "products" || viewMode === "units")),
     staleTime: 60_000,
   });
   const productOverview = useQuery({
     queryKey: ["inventaris", "product-overview", context.data?.usahaId],
     queryFn: () => listInventoryProductOverview(context.data!.usahaId),
-    enabled: Boolean(context.data?.usahaId && viewMode === "products"),
+    enabled: Boolean(context.data?.usahaId && (viewMode === "products" || viewMode === "units")),
     staleTime: 30_000,
   });
   const variants = useQuery({
     queryKey: ["inventaris", "variants", context.data?.usahaId],
     queryFn: () => listInventoryVariants(context.data!.usahaId),
-    enabled: Boolean(context.data?.usahaId && viewMode === "products"),
+    enabled: Boolean(context.data?.usahaId && (viewMode === "products" || viewMode === "units")),
     staleTime: 60_000,
   });
   const units = useQuery({
     queryKey: ["inventaris", "units", context.data?.usahaId, filters],
-    queryFn: () => listInventoryUnits(context.data!.usahaId, filters),
+    queryFn: () => listInventoryUnits(context.data!.usahaId, filters, {
+      barangStatus: "active",
+      ...(filters.status === "all" ? { excludeUnitStatuses: ["inactive", "sold"] } : {}),
+    }),
     enabled: Boolean(context.data?.usahaId && viewMode === "units"),
     placeholderData: (previous) => previous,
+  });
+  const unitPhotoIds = units.data?.units.map((unit) => unit.unit_barang_id) ?? [];
+  const unitMedia = useQuery({
+    queryKey: ["inventaris", "unit-list-media", context.data?.usahaId, unitPhotoIds],
+    queryFn: () => listInventoryUnitMediaForUnits(context.data!.usahaId, unitPhotoIds),
+    enabled: Boolean(context.data?.usahaId && viewMode === "units" && unitPhotoIds.length),
+    staleTime: 15 * 60_000,
   });
   const packages = useQuery({
     queryKey: ["inventaris", "packages", context.data?.usahaId],
@@ -216,19 +233,71 @@ export function InventoryList() {
     [filters.pageSize, units.data?.total],
   );
 
-  const productNameById = new Map((products.data ?? []).map((product) => [product.barang_id, product.nama]));
+  const unitPhotoUrlsById = useMemo(() => {
+    const unitPhotoById = new Map<string, string>();
+    for (const media of unitMedia.data ?? []) {
+      if (media.signed_url && !unitPhotoById.has(media.unit_barang_id)) {
+        unitPhotoById.set(media.unit_barang_id, media.signed_url);
+      }
+    }
+    const variantPhotoById = new Map(
+      (variants.data ?? []).map((variant) => [
+        variant.varian_barang_id,
+        variant.media?.find((media) => media.is_cover)?.url ?? variant.media?.[0]?.url ?? null,
+      ]),
+    );
+    const productPhotoById = new Map(
+      (productOverview.data ?? []).map((product) => [product.barang_id, product.cover_url]),
+    );
+    return new Map(
+      (units.data?.units ?? []).map((unit) => [
+        unit.unit_barang_id,
+        [
+          unitPhotoById.get(unit.unit_barang_id),
+          unit.varian_barang_id ? variantPhotoById.get(unit.varian_barang_id) : null,
+          productPhotoById.get(unit.barang_id),
+        ].filter((url): url is string => Boolean(url)),
+      ]),
+    );
+  }, [unitMedia.data, variants.data, productOverview.data, units.data?.units]);
+
+  const productNameById = new Map((productOverview.data ?? products.data ?? []).map((product) => [product.barang_id, product.nama]));
+  const groupedUnits = useMemo(() => {
+    const groups = new Map<string, { barangId: string; nama: string; units: InventoryUnit[] }>();
+    for (const unit of units.data?.units ?? []) {
+      let group = groups.get(unit.barang_id);
+      if (!group) {
+        group = {
+          barangId: unit.barang_id,
+          nama: unit.barang?.nama ?? "Barang tidak dikenal",
+          units: [],
+        };
+        groups.set(unit.barang_id, group);
+      }
+      group.units.push(unit);
+    }
+    return Array.from(groups.values());
+  }, [units.data?.units]);
+  const activeInventoryProducts = (products.data ?? []).filter((product) => product.status === "active");
+  const activeInventoryProductIds = new Set(activeInventoryProducts.map((product) => product.barang_id));
   const selectedVariants = (variants.data ?? []).filter(
-    (variant) => filters.barangId === "all" || variant.barang_id === filters.barangId,
+    (variant) => activeInventoryProductIds.has(variant.barang_id) &&
+      (filters.barangId === "all" || variant.barang_id === filters.barangId),
   );
 
   const productCategories = useMemo(
-    () => Array.from(new Set((productOverview.data ?? []).map((product) => product.kategori_nama).filter(Boolean) as string[])).sort((a, b) => a.localeCompare(b)),
-    [productOverview.data],
+    () => Array.from(new Set(
+      (productOverview.data ?? [])
+        .filter((product) => product.status === productCatalogStatus)
+        .map((product) => product.kategori_nama)
+        .filter(Boolean) as string[],
+    )).sort((a, b) => a.localeCompare(b)),
+    [productCatalogStatus, productOverview.data],
   );
 
-  const filteredProducts = useMemo(() => {
+  const productsMatchingFilters = useMemo(() => {
     const search = productSearch.trim().toLowerCase();
-    const next = (productOverview.data ?? []).filter((product) => {
+    return (productOverview.data ?? []).filter((product) => {
       const matchesCategory = productCategory === "all" || product.kategori_nama === productCategory;
       const matchesSearch = !search || [product.nama, product.kategori_nama ?? ""].some((value) => value.toLowerCase().includes(search));
       const matchesStatus =
@@ -249,13 +318,18 @@ export function InventoryList() {
               );
       return matchesCategory && matchesSearch && matchesStatus && matchesVariant;
     });
+  }, [productCategory, productOverview.data, productSearch, productStatusFilter, productVariantFilter, variants.data]);
 
-    return next.sort((a, b) => {
-      if (productSort === "name") return a.nama.localeCompare(b.nama);
-      if (productSort === "units") return b.total_unit - a.total_unit;
-      return (b.latest_unit_updated_at ? Date.parse(b.latest_unit_updated_at) : 0) - (a.latest_unit_updated_at ? Date.parse(a.latest_unit_updated_at) : 0);
-    });
-  }, [productCategory, productOverview.data, productSearch, productSort, productStatusFilter, productVariantFilter, variants.data]);
+  const filteredProducts = useMemo(
+    () => productsMatchingFilters.filter((product) => product.status === productCatalogStatus),
+    [productCatalogStatus, productsMatchingFilters],
+  );
+  const activeFilteredProducts = useMemo(
+    () => productsMatchingFilters.filter((product) => product.status === "active"),
+    [productsMatchingFilters],
+  );
+  const activeProductCount = (productOverview.data ?? []).filter((product) => product.status === "active").length;
+  const inactiveProductCount = (productOverview.data ?? []).filter((product) => product.status !== "active").length;
 
   const totalProductPages = Math.max(1, Math.ceil(filteredProducts.length / productPageSize));
   const safeProductPage = Math.min(productPage, totalProductPages);
@@ -266,12 +340,12 @@ export function InventoryList() {
 
   const filteredProductSummary = useMemo(
     () => ({
-      total: filteredProducts.reduce((sum, product) => sum + product.total_unit, 0),
-      ready: filteredProducts.reduce((sum, product) => sum + product.ready_unit, 0),
-      rented: filteredProducts.reduce((sum, product) => sum + product.rented_unit, 0),
-      attention: filteredProducts.reduce((sum, product) => sum + product.attention_unit, 0),
+      total: activeFilteredProducts.reduce((sum, product) => sum + product.total_unit, 0),
+      ready: activeFilteredProducts.reduce((sum, product) => sum + product.ready_unit, 0),
+      rented: activeFilteredProducts.reduce((sum, product) => sum + product.rented_unit, 0),
+      attention: activeFilteredProducts.reduce((sum, product) => sum + product.attention_unit, 0),
     }),
-    [filteredProducts],
+    [activeFilteredProducts],
   );
 
   const handleExport = async () => {
@@ -360,10 +434,38 @@ export function InventoryList() {
               />
             </div>
 
+            <div className="flex gap-2 rounded-xl bg-muted/45 p-1" role="tablist" aria-label="Status barang inventaris">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={productCatalogStatus === "active"}
+                onClick={() => { setProductCatalogStatus("active"); setProductCategory("all"); setProductStatusFilter("all"); setProductVariantFilter("all"); setProductPage(1); }}
+                className={[
+                  "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition",
+                  productCatalogStatus === "active" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                ].join(" ")}
+              >
+                Aktif <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">{activeProductCount}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={productCatalogStatus === "inactive"}
+                onClick={() => { setProductCatalogStatus("inactive"); setProductCategory("all"); setProductStatusFilter("all"); setProductVariantFilter("all"); setProductPage(1); }}
+                className={[
+                  "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition",
+                  productCatalogStatus === "inactive" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                ].join(" ")}
+              >
+                Nonaktif <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">{inactiveProductCount}</span>
+              </button>
+            </div>
+
+            {productCatalogStatus === "active" ? (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
-                { label: "Semua", value: filteredProductSummary.total, Icon: Boxes, bg: "bg-emerald-50/55 text-emerald-700 dark:bg-emerald-950/15 dark:text-emerald-300" },
-                { label: "Siap", value: filteredProductSummary.ready, Icon: CheckCircle2, bg: "bg-emerald-50/55 text-emerald-700 dark:bg-emerald-950/15 dark:text-emerald-300" },
+                { label: "Total unit aktif", value: filteredProductSummary.total, Icon: Boxes, bg: "bg-primary/[0.06] text-foreground" },
+                { label: "Siap disewakan", value: filteredProductSummary.ready, Icon: CheckCircle2, bg: "bg-emerald-50/55 text-emerald-700 dark:bg-emerald-950/15 dark:text-emerald-300" },
                 { label: "Disewa", value: filteredProductSummary.rented, Icon: CalendarClock, bg: "bg-amber-50/55 text-amber-700 dark:bg-amber-950/15 dark:text-amber-300" },
                 { label: "Perhatian", value: filteredProductSummary.attention, Icon: CircleAlert, bg: "bg-rose-50/65 text-rose-700 dark:bg-rose-950/15 dark:text-rose-300" },
               ].map(({ label, value, Icon, bg }) => (
@@ -378,6 +480,11 @@ export function InventoryList() {
                 </div>
               ))}
             </div>
+            ) : (
+              <p className="rounded-xl border border-dashed px-3 py-2.5 text-xs leading-5 text-muted-foreground">
+                Barang nonaktif tidak masuk ke KPI maupun total inventaris aktif. Data dan unit fisiknya tetap tersimpan.
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <DropdownMenu>
@@ -571,8 +678,12 @@ export function InventoryList() {
                     <PackageSearch className="size-7" aria-hidden="true" />
                   </div>
                   <div>
-                    <h2 className="font-semibold">Barang tidak ditemukan</h2>
-                    <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">Coba ubah kategori, pencarian, atau filter kesiapan.</p>
+                    <h2 className="font-semibold">{productCatalogStatus === "inactive" ? "Tidak ada barang nonaktif" : "Barang tidak ditemukan"}</h2>
+                    <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">
+                      {productCatalogStatus === "inactive"
+                        ? "Semua barang saat ini berstatus aktif."
+                        : "Coba ubah kategori, pencarian, atau filter kesiapan."}
+                    </p>
                   </div>
                   <Button type="button" variant="outline" className="rounded-xl" onClick={() => { setProductCategory("all"); setProductStatusFilter("all"); setProductVariantFilter("all"); setProductSearch(""); setProductPage(1); }}>Reset filter</Button>
                 </CardContent>
@@ -592,10 +703,16 @@ export function InventoryList() {
                         </div>
                         <p className="truncate text-xs text-muted-foreground">{product.kategori_nama ?? "Tanpa kategori"}</p>
                         <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
-                          <span className="font-semibold text-foreground">{product.total_unit} unit</span>
-                          <span className="text-emerald-600">{product.ready_unit} siap</span>
-                          <span className="text-amber-600">{product.rented_unit} disewa</span>
-                          <span className="text-rose-600">{product.attention_unit} perhatian</span>
+                          {productCatalogStatus === "active" ? (
+                            <>
+                              <span className="font-semibold text-foreground">{product.total_unit} unit</span>
+                              <span className="text-emerald-600">{product.ready_unit} siap</span>
+                              <span className="text-amber-600">{product.rented_unit} disewa</span>
+                              <span className="text-rose-600">{product.attention_unit} perhatian</span>
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">Tidak masuk ringkasan inventaris aktif</span>
+                          )}
                         </div>
                       </div>
                       <InventoryProductActions product={product} onStatusAction={setStatusTarget} />
@@ -607,11 +724,13 @@ export function InventoryList() {
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5" data-testid="inventory-product-grid">
                 {paginatedProducts.map((product) => {
                   const displayState =
-                    product.attention_unit > 0 && product.attention_unit >= Math.min(product.ready_unit || 1, product.rented_unit || product.attention_unit)
-                      ? { label: "Perhatian", badge: "bg-rose-500 text-white" }
-                      : product.rented_unit > product.ready_unit
-                        ? { label: "Disewa", badge: "bg-amber-400 text-amber-950" }
-                        : { label: "Siap", badge: "bg-emerald-500 text-white" };
+                    productCatalogStatus === "inactive"
+                      ? { label: "Nonaktif", badge: "bg-muted text-muted-foreground" }
+                      : product.attention_unit > 0 && product.attention_unit >= Math.min(product.ready_unit || 1, product.rented_unit || product.attention_unit)
+                        ? { label: "Perhatian", badge: "bg-rose-500 text-white" }
+                        : product.rented_unit > product.ready_unit
+                          ? { label: "Disewa", badge: "bg-amber-400 text-amber-950" }
+                          : { label: "Siap", badge: "bg-emerald-500 text-white" };
 
                   return (
                     <Card key={product.barang_id} className="group min-w-0 overflow-hidden rounded-[18px] border-border/70 bg-card shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
@@ -621,7 +740,6 @@ export function InventoryList() {
                             {product.cover_url ? <img src={product.cover_url} alt={product.nama} className="size-full object-cover transition duration-300 group-hover:scale-[1.02]" /> : <div className="grid size-full place-items-center bg-primary/[0.035] text-primary/70"><ImagePlus className="size-10" /></div>}
                           </Link>
                           <span className={"absolute left-2 top-2 rounded-lg px-2.5 py-1 text-[10px] font-semibold shadow-sm " + displayState.badge}>{displayState.label}</span>
-                          {product.status !== "active" ? <span className="absolute left-2 top-9 rounded-lg border border-border bg-background/95 px-2 py-1 text-[9px] font-semibold text-muted-foreground shadow-sm">Barang nonaktif</span> : null}
                           <div className="absolute right-2 top-2 rounded-lg bg-background/95 shadow-sm">
                             <InventoryProductActions product={product} onStatusAction={setStatusTarget} />
                           </div>
@@ -629,16 +747,24 @@ export function InventoryList() {
                         <Link to={paths.inventarisBarang + "/" + product.barang_id} className="block px-2.5 pb-2.5 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
                           <p className="truncate text-[13px] font-bold leading-5">{product.nama}</p>
                           <p className="truncate text-[11px] text-muted-foreground">{product.kategori_nama ?? "Tanpa kategori"}</p>
-                          <div className="mt-2 flex items-center gap-2 rounded-lg bg-muted/45 px-2 py-1.5">
-                            <Boxes className="size-4 shrink-0" />
-                            <span className="text-xs font-semibold">{product.total_unit} unit</span>
-                            <ArrowRight className="ml-auto size-4 text-muted-foreground" />
-                          </div>
-                          <div className="mt-2 grid grid-cols-3 gap-1 text-[10px]">
-                            <span className="flex items-center gap-1 font-semibold text-emerald-600"><CheckCircle2 className="size-3.5" /> {product.ready_unit}</span>
-                            <span className="flex items-center gap-1 font-semibold text-amber-600"><CalendarClock className="size-3.5" /> {product.rented_unit}</span>
-                            <span className="flex items-center gap-1 font-semibold text-rose-600"><CircleAlert className="size-3.5" /> {product.attention_unit}</span>
-                          </div>
+                          {productCatalogStatus === "active" ? (
+                            <>
+                              <div className="mt-2 flex items-center gap-2 rounded-lg bg-muted/45 px-2 py-1.5">
+                                <Boxes className="size-4 shrink-0" />
+                                <span className="text-xs font-semibold">{product.total_unit} unit</span>
+                                <ArrowRight className="ml-auto size-4 text-muted-foreground" />
+                              </div>
+                              <div className="mt-2 grid grid-cols-3 gap-1 text-[10px]">
+                                <span className="flex items-center gap-1 font-semibold text-emerald-600"><CheckCircle2 className="size-3.5" /> {product.ready_unit}</span>
+                                <span className="flex items-center gap-1 font-semibold text-amber-600"><CalendarClock className="size-3.5" /> {product.rented_unit}</span>
+                                <span className="flex items-center gap-1 font-semibold text-rose-600"><CircleAlert className="size-3.5" /> {product.attention_unit}</span>
+                              </div>
+                            </>
+                          ) : (
+                            <p className="mt-2 rounded-lg bg-muted/45 px-2 py-2 text-[10px] text-muted-foreground">
+                              Dikecualikan dari KPI inventaris aktif
+                            </p>
+                          )}
                         </Link>
                       </CardContent>
                     </Card>
@@ -724,7 +850,7 @@ export function InventoryList() {
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Semua status</SelectItem>
+                <SelectItem value="all">Semua unit aktif</SelectItem>
                 <SelectItem value="ready">Siap disewakan</SelectItem>
                 <SelectItem value="rented">Sedang disewa</SelectItem>
                 <SelectItem value="inspection_pending">Perlu pemeriksaan</SelectItem>
@@ -732,6 +858,7 @@ export function InventoryList() {
                 <SelectItem value="damaged">Rusak</SelectItem>
                 <SelectItem value="lost">Hilang</SelectItem>
                 <SelectItem value="inactive">Dinonaktifkan</SelectItem>
+                <SelectItem value="sold">Terjual</SelectItem>
               </SelectContent>
             </Select>
 
@@ -741,7 +868,7 @@ export function InventoryList() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Semua barang</SelectItem>
-                {(products.data ?? []).map((product) => (
+                {activeInventoryProducts.map((product) => (
                   <SelectItem key={product.barang_id} value={product.barang_id}>
                     {product.nama}
                   </SelectItem>
@@ -835,7 +962,7 @@ export function InventoryList() {
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">Semua status</SelectItem>
+                  <SelectItem value="all">Semua unit aktif</SelectItem>
                   <SelectItem value="ready">Siap disewakan</SelectItem>
                   <SelectItem value="rented">Sedang disewa</SelectItem>
                   <SelectItem value="inspection_pending">Perlu pemeriksaan</SelectItem>
@@ -843,6 +970,7 @@ export function InventoryList() {
                   <SelectItem value="damaged">Rusak</SelectItem>
                   <SelectItem value="lost">Hilang</SelectItem>
                   <SelectItem value="inactive">Dinonaktifkan</SelectItem>
+                  <SelectItem value="sold">Terjual</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -855,7 +983,7 @@ export function InventoryList() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Semua barang</SelectItem>
-                  {(products.data ?? []).map((product) => (
+                  {activeInventoryProducts.map((product) => (
                     <SelectItem key={product.barang_id} value={product.barang_id}>
                       {product.nama}
                     </SelectItem>
@@ -1018,23 +1146,52 @@ export function InventoryList() {
         </Card>
       ) : (
         <>
-          <div className="grid gap-3 lg:hidden">
-            {units.data!.units.map((unit) => (
-              <UnitCard
-                key={unit.unit_barang_id}
-                unit={unit}
-                href={paths.inventaris + "/" + unit.unit_barang_id}
-              />
-            ))}
+          <div className="space-y-5 lg:hidden">
+            {groupedUnits.map((group) => {
+              const coverUrl = productOverview.data?.find((product) => product.barang_id === group.barangId)?.cover_url;
+              return (
+                <section key={group.barangId} className="space-y-2.5" aria-label={"Unit barang " + group.nama}>
+                  <div className="flex min-w-0 items-center gap-3 border-b border-border/70 px-0.5 pb-2.5">
+                    <div className="size-10 shrink-0 overflow-hidden rounded-xl border bg-muted/50">
+                      {coverUrl ? (
+                        <img src={coverUrl} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="grid h-full w-full place-items-center text-muted-foreground">
+                          <Boxes className="size-4" aria-hidden="true" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <Link to={paths.inventarisBarang + "/" + group.barangId} className="block truncate text-sm font-semibold hover:underline">
+                        {group.nama}
+                      </Link>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        {group.units.length} unit pada halaman ini
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid gap-3">
+                    {group.units.map((unit) => (
+                      <UnitCard
+                        key={unit.unit_barang_id}
+                        unit={unit}
+                        href={paths.inventaris + "/" + unit.unit_barang_id}
+                        photoUrls={unitPhotoUrlsById.get(unit.unit_barang_id)}
+                        showProductName={false}
+                      />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
           </div>
 
           <Card className="hidden min-w-0 overflow-hidden lg:block">
             <div className="min-w-0 overflow-x-auto">
-              <table className="min-w-[1040px] w-full text-sm">
+              <table className="min-w-[960px] w-full text-sm">
                 <thead className="border-b bg-muted/35 text-left">
                   <tr>
-                    <th className="px-5 py-3 font-medium">Kode Unit</th>
-                    <th className="px-5 py-3 font-medium">Barang</th>
+                    <th className="px-5 py-3 font-medium">Unit</th>
                     <th className="px-5 py-3 font-medium">Varian</th>
                     <th className="px-5 py-3 font-medium">Status</th>
                     <th className="px-5 py-3 font-medium">Lokasi</th>
@@ -1045,43 +1202,74 @@ export function InventoryList() {
                   </tr>
                 </thead>
                 <tbody>
-                  {units.data!.units.map((unit) => (
-                    <tr key={unit.unit_barang_id} className="border-b last:border-0">
-                      <td className="px-5 py-4">
-                        <Link
-                          to={paths.inventaris + "/" + unit.unit_barang_id}
-                          className="font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          {unit.kode_unit}
-                        </Link>
-                      </td>
-                      <td className="px-5 py-4">
-                        <UnitIdentity unit={unit} compact />
-                      </td>
-                      <td className="px-5 py-4 text-muted-foreground">{unit.varian?.nama ?? "Tanpa varian"}</td>
-                      <td className="px-5 py-4"><InventoryStatusBadge status={unit.status} /></td>
-                      <td className="px-5 py-4">{unit.lokasi?.nama ?? "Belum ditentukan"}</td>
-                      <td className="px-5 py-4">{unit.kondisi_ringkas ?? "Belum dicatat"}</td>
-                      <td className="px-5 py-4">
-                        {unit.status === "rented" ? (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
-                            <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-                            Penyewaan aktif
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="px-5 py-4 text-xs text-muted-foreground">
-                        {formatInventoryDateTime(unit.updated_at)}
-                      </td>
-                      <td className="px-5 py-4 text-right">
-                        <Button asChild variant="ghost" size="sm" className="rounded-lg">
-                          <Link to={paths.inventaris + "/" + unit.unit_barang_id}>Lihat detail</Link>
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                  {groupedUnits.map((group) => {
+                    const coverUrl = productOverview.data?.find((product) => product.barang_id === group.barangId)?.cover_url;
+                    return (
+                      <Fragment key={group.barangId}>
+                        <tr className="border-b bg-muted/25">
+                          <td colSpan={8} className="px-5 py-2.5">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="size-8 shrink-0 overflow-hidden rounded-lg border bg-muted/50">
+                                {coverUrl ? (
+                                  <img src={coverUrl} alt="" className="h-full w-full object-cover" />
+                                ) : (
+                                  <div className="grid h-full w-full place-items-center text-muted-foreground">
+                                    <Boxes className="size-3.5" aria-hidden="true" />
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <Link
+                                  to={paths.inventarisBarang + "/" + group.barangId}
+                                  className="text-sm font-semibold hover:underline"
+                                >
+                                  {group.nama}
+                                </Link>
+                                <p className="text-[11px] text-muted-foreground">
+                                  {group.units.length} unit pada halaman ini
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                        {group.units.map((unit) => (
+                          <tr key={unit.unit_barang_id} className="border-b last:border-0">
+                            <td className="px-5 py-4">
+                              <Link
+                                to={paths.inventaris + "/" + unit.unit_barang_id}
+                                className="group inline-flex flex-col gap-0.5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <span className="font-semibold">{inventoryUnitDisplayLabel(unit.kode_unit)}</span>
+                                <span className="font-mono text-[10px] text-muted-foreground">Kode: {unit.kode_unit}</span>
+                              </Link>
+                            </td>
+                            <td className="px-5 py-4 text-muted-foreground">{unit.varian?.nama ?? "Tanpa varian"}</td>
+                            <td className="px-5 py-4"><InventoryStatusBadge status={unit.status} /></td>
+                            <td className="px-5 py-4">{unit.lokasi?.nama ?? "Belum ditentukan"}</td>
+                            <td className="px-5 py-4">{unit.kondisi_ringkas ?? "Belum dicatat"}</td>
+                            <td className="px-5 py-4">
+                              {unit.status === "rented" ? (
+                                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
+                                  <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+                                  Penyewaan aktif
+                                </span>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
+                              )}
+                            </td>
+                            <td className="px-5 py-4 text-xs text-muted-foreground">
+                              {formatInventoryDateTime(unit.updated_at)}
+                            </td>
+                            <td className="px-5 py-4 text-right">
+                              <Button asChild variant="ghost" size="sm" className="rounded-lg">
+                                <Link to={paths.inventaris + "/" + unit.unit_barang_id}>Lihat detail</Link>
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

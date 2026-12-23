@@ -177,16 +177,16 @@ export function SupplierCreate() {
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4 pb-24 lg:pb-10">
-      <header className="flex items-start gap-2">
-        <Button asChild variant="ghost" size="icon" className="-ml-2 rounded-xl" aria-label="Kembali ke pemasok"><Link to={paths.pemasok}><ArrowLeft /></Link></Button>
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">Pemasok</p>
-          <h1 className="text-[22px] font-bold tracking-tight">{editing ? "Ubah Pemasok" : "Tambah Pemasok"}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{context.data.usahaNama}</p>
+      <header className="flex min-w-0 items-center gap-2.5">
+        <Button asChild variant="outline" size="icon" className="size-9 shrink-0 rounded-xl" aria-label="Kembali ke pemasok"><Link to={paths.pemasok}><ArrowLeft className="size-4" /></Link></Button>
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] text-muted-foreground">Pemasok</p>
+          <h1 className="truncate text-[20px] font-bold leading-6 tracking-tight sm:text-[23px]">{editing ? "Ubah Pemasok" : "Tambah Pemasok"}</h1>
         </div>
+        <span className="hidden max-w-48 truncate rounded-full border border-border/70 bg-card px-3 py-1.5 text-[10px] text-muted-foreground sm:inline-flex">{context.data.usahaNama}</span>
       </header>
 
-      <ProcurementSteps current={mode === "review" ? 2 : 1} labels={["Isi", "Tinjau", "Simpan"]} />
+      <ProcurementSteps current={mode === "review" ? 2 : 1} labels={["Data Pemasok", "Tinjau"]} />
 
       {mode === "unknown" || mode === "stale" || mode === "error" ? (
         <ProcurementCommandState
@@ -199,9 +199,9 @@ export function SupplierCreate() {
 
       {mode === "review" ? (
         <>
-          <Card className="rounded-2xl shadow-sm">
-            <CardHeader><CardTitle className="text-base">Tinjau Data Pemasok</CardTitle><p className="text-sm text-muted-foreground">Pastikan data berikut sudah benar.</p></CardHeader>
-            <CardContent className="space-y-3">
+          <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+            <CardHeader className="border-b border-border/60 px-3.5 py-3"><CardTitle className="text-[13px]">Tinjau Data Pemasok</CardTitle></CardHeader>
+            <CardContent className="space-y-2 p-3">
               <ReviewRow label="Nama Pemasok" value={form.nama} />
               <ReviewRow label="Telepon" value={form.nomorTelepon || "-"} />
               <ReviewRow label="Email" value={form.email || "-"} />
@@ -209,29 +209,29 @@ export function SupplierCreate() {
               <ReviewRow label="Catatan" value={form.catatan || "-"} />
             </CardContent>
           </Card>
-          <div className="flex gap-2">
-            <Button variant="outline" className="h-12 flex-1 rounded-xl" onClick={() => setMode("form")}>Kembali</Button>
-            <Button className="h-12 flex-1 rounded-xl" disabled={!capabilities.mutation || !form.nama.trim() || mutation.isPending} onClick={() => mutation.mutate()}>
+          <div className="sticky bottom-2 z-20 flex gap-2 rounded-2xl border bg-background/95 p-2 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+            <Button variant="outline" className="h-10 flex-1 rounded-xl text-xs" onClick={() => setMode("form")}>Kembali</Button>
+            <Button className="h-10 flex-1 rounded-xl text-xs" disabled={!capabilities.mutation || !form.nama.trim() || mutation.isPending} onClick={() => mutation.mutate()}>
               {mutation.isPending ? <Loader2 className="animate-spin" /> : <Check />} {editing ? "Simpan Perubahan" : "Simpan Pemasok"}
             </Button>
           </div>
         </>
       ) : (
-        <Card className="rounded-2xl shadow-sm">
-          <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Building2 className="size-5" />Informasi Pemasok</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
+        <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+          <CardHeader className="border-b border-border/60 px-3.5 py-3"><CardTitle className="flex items-center gap-2 text-[13px]"><Building2 className="size-4 text-primary" />Informasi Pemasok</CardTitle></CardHeader>
+          <CardContent className="space-y-3 p-3.5 sm:p-4">
             <Field label="Nama Pemasok" id="supplier-name" value={form.nama} required onChange={(value) => setForm((current) => ({ ...current, nama: value }))} placeholder="Contoh: PT Outdoor Sejahtera" />
             <Field label="Telepon" id="supplier-phone" value={form.nomorTelepon ?? ""} onChange={(value) => setForm((current) => ({ ...current, nomorTelepon: value }))} placeholder="Contoh: 0812 3456 7890" />
             <Field label="Email" id="supplier-email" value={form.email ?? ""} onChange={(value) => setForm((current) => ({ ...current, email: value }))} placeholder="Contoh: info@pemasok.co.id" type="email" />
-            <label className="grid gap-2 text-sm font-medium" htmlFor="supplier-address">Alamat<textarea id="supplier-address" className="min-h-24 rounded-xl border bg-background px-3 py-2 text-sm" value={form.alamat ?? ""} onChange={(event) => setForm((current) => ({ ...current, alamat: event.target.value }))} placeholder="Alamat lengkap pemasok..." /></label>
-            <label className="grid gap-2 text-sm font-medium" htmlFor="supplier-note">Catatan (Opsional)<Textarea id="supplier-note" rows={4} className="rounded-xl" value={form.catatan ?? ""} onChange={(event) => setForm((current) => ({ ...current, catatan: event.target.value }))} placeholder="Catatan tambahan..." /></label>
+            <label className="grid gap-1.5 text-[11px] font-semibold" htmlFor="supplier-address">Alamat<textarea id="supplier-address" className="min-h-20 rounded-xl border border-border/70 bg-background px-3 py-2 text-xs" value={form.alamat ?? ""} onChange={(event) => setForm((current) => ({ ...current, alamat: event.target.value }))} placeholder="Alamat lengkap pemasok..." /></label>
+            <label className="grid gap-1.5 text-[11px] font-semibold" htmlFor="supplier-note">Catatan <span className="font-normal text-muted-foreground">(opsional)</span><Textarea id="supplier-note" rows={2} className="min-h-16 rounded-xl border-border/70 text-xs" value={form.catatan ?? ""} onChange={(event) => setForm((current) => ({ ...current, catatan: event.target.value }))} placeholder="Catatan tambahan..." /></label>
           </CardContent>
         </Card>
       )}
 
       {mode === "form" ? (
         <div className="sticky bottom-2 z-20 rounded-2xl border bg-background/95 p-2 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
-          <Button className="h-12 w-full rounded-xl" disabled={!form.nama.trim()} onClick={() => setMode("review")}>Lanjut ke Tinjau <ArrowRight /></Button>
+          <Button className="h-10 w-full rounded-xl text-xs" disabled={!form.nama.trim()} onClick={() => setMode("review")}>Tinjau Data <ArrowRight className="size-4" /></Button>
         </div>
       ) : null}
     </div>
@@ -239,7 +239,7 @@ export function SupplierCreate() {
 }
 
 function ReviewRow({ label, value }: { label: string; value: string }) {
-  return <div className="grid gap-1 rounded-xl border p-3 sm:grid-cols-[140px_1fr]"><p className="text-xs text-muted-foreground">{label}</p><p className="text-sm font-medium break-words">{value}</p></div>;
+  return <div className="grid gap-0.5 rounded-lg border border-border/70 px-2.5 py-2 sm:grid-cols-[120px_1fr] sm:items-center"><p className="text-[9px] text-muted-foreground">{label}</p><p className="break-words text-[11px] font-semibold">{value}</p></div>;
 }
 
 function Field({
@@ -260,9 +260,9 @@ function Field({
   type?: string;
 }) {
   return (
-    <label className="grid gap-2 text-sm font-medium" htmlFor={id}>
+    <label className="grid gap-1.5 text-[11px] font-semibold" htmlFor={id}>
       <span>{label} {required ? <span className="text-destructive">*</span> : null}</span>
-      <Input id={id} type={type} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="h-11 rounded-xl" />
+      <Input id={id} type={type} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="h-10 rounded-xl border-border/70 text-xs" />
     </label>
   );
 }

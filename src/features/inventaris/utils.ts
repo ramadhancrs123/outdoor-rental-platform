@@ -8,6 +8,7 @@ const STATUS_LABELS: Record<string, string> = {
   damaged: "Rusak",
   lost: "Hilang",
   inactive: "Dinonaktifkan",
+  sold: "Terjual",
 };
 
 const EVENT_LABELS: Record<string, string> = {
@@ -21,7 +22,25 @@ const EVENT_LABELS: Record<string, string> = {
   UNIT_RETURNED: "Unit diterima kembali",
   MAINTENANCE_STARTED: "Perawatan dimulai",
   MAINTENANCE_COMPLETED: "Perawatan selesai",
+  location_changed: "Lokasi dipindahkan",
+  maintenance_completed: "Perawatan selesai",
+  maintenance_started: "Perawatan dimulai",
+  maintenance_verification_passed: "Verifikasi perawatan berhasil",
+  rental_pickup: "Barang diserahkan untuk disewa",
+  unit_deactivated: "Unit dinonaktifkan",
+  unit_marked_maintenance: "Diteruskan ke perawatan",
+  unit_marked_ready: "Siap disewakan ditetapkan",
+  unit_registered: "Unit didaftarkan",
+  unit_returned: "Unit dikembalikan",
+  unit_sold: "Unit terjual",
 };
+
+export function inventoryUnitDisplayLabel(unitCode: string) {
+  const sequence = unitCode.trim().match(/(?:^|[-_/ ])(\d+)$/)?.[1];
+  if (!sequence) return "Unit fisik";
+  const number = Number(sequence);
+  return Number.isSafeInteger(number) ? "Unit " + number : "Unit " + sequence;
+}
 
 export function inventoryStatusLabel(status: string) {
   return STATUS_LABELS[status] ?? status;

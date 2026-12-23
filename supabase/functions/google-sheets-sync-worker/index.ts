@@ -35,6 +35,7 @@ const DATASET_WIDTH: Record<string, number> = {
   INVENTORY_UNITS: 16,
   STOCK_SNAPSHOT: 7,
   STOCK_MOVEMENTS: 10,
+  SMART_BOOKINGS: 20,
 };
 const GOOGLE_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -483,6 +484,43 @@ async function loadProjections(
           ],
         });
       }
+    } else if (dataset === "SMART_BOOKINGS") {
+      const rows = await fetchRows(
+        supabase,
+        "v_google_sheets_smart_booking",
+        "smart_booking_id,reference_code,workflow_status,customer_name,customer_phone,requested_pickup_date,requested_return_date,line_summary,line_count,quote_total,currency_code,dp_amount,reservation_number,rental_number,pending_change_count,is_archived,revision,created_at,updated_at,converted_at",
+        "smart_booking_id",
+        tenantId,
+        ids,
+      );
+      for (const id of ids) {
+        const r = rows.get(id);
+        if (!r) continue;
+        result.set(groupKey + ":" + id, {
+          values: [
+            textOrBlank(r.smart_booking_id),
+            textOrBlank(r.reference_code),
+            textOrBlank(r.workflow_status),
+            textOrBlank(r.customer_name),
+            textOrBlank(r.customer_phone),
+            localSpreadsheetDateOnlySerial(r.requested_pickup_date),
+            localSpreadsheetDateOnlySerial(r.requested_return_date),
+            textOrBlank(r.line_summary),
+            numberOrBlank(r.line_count),
+            numberOrBlank(r.quote_total),
+            textOrBlank(r.currency_code),
+            numberOrBlank(r.dp_amount),
+            textOrBlank(r.reservation_number),
+            textOrBlank(r.rental_number),
+            numberOrBlank(r.pending_change_count),
+            r.is_archived === true,
+            numberOrBlank(r.revision),
+            textOrBlank(r.created_at),
+            textOrBlank(r.updated_at),
+            textOrBlank(r.converted_at),
+          ],
+        });
+      }
     } else if (dataset === "STOCK_MOVEMENTS") {
       const rows = await fetchRows(
         supabase,
@@ -658,12 +696,30 @@ function localSpreadsheetDateSerial(value: unknown): number | "" {
   return localUtc / 86400000 + 25569;
 }
 
+function localSpreadsheetDateOnlySerial(value: unknown): number | "" {
+  if (value === null || value === undefined || value === "") return "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+  if (!match) return "";
+  const serial = Date.UTC(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+      ) / 86400000 + 25569;
+  return Number.isFinite(serial) ? serial : "";
+}
+
 async function updateStatusSheet(
   supabase: WorkerClient,
   accessToken: string,
   spreadsheetId: string,
 ): Promise<
-  { datasets: number; totalRows: number; failed: number; pending: number }
+  {
+    datasets: number;
+    totalRows: number;
+    failed: number;
+    pending: number;
+    volatileRecalculation: string;
+  }
 > {
   let data: Json | null = null;
   try {
@@ -685,6 +741,7 @@ async function updateStatusSheet(
     "INVENTORY_UNITS",
     "STOCK_SNAPSHOT",
     "STOCK_MOVEMENTS",
+    "SMART_BOOKINGS",
   ];
   const byName = new Map(sourceRows.map((row) => [String(row.dataset), row]));
   if (byName.size !== orderedDatasets.length) {
@@ -705,7 +762,7 @@ async function updateStatusSheet(
     await googleRequest(
       accessToken,
       spreadsheetId,
-      "/values/" + encodeURIComponent("'SYNC_STATUS'!D5:F11") +
+      "/values/" + encodeURIComponent("'SYNC_STATUS'!D5:F12") +
         "?valueInputOption=RAW",
       {
         method: "PUT",
@@ -716,8 +773,61 @@ async function updateStatusSheet(
     throw new Error("status_sheet_values_update_failed: " + safeMessage(error));
   }
 
+  try {
+    await googleRequest(
+      accessToken,
+      spreadsheetId,
+      "/values/" + encodeURIComponent("'SYNC_STATUS'!H2") +
+        "?valueInputOption=RAW",
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          values: [[localSpreadsheetDateSerial(new Date().toISOString())]],
+        }),
+      },
+    );
+  } catch (error) {
+    throw new Error("worker_heartbeat_update_failed: " + safeMessage(error));
+  }
+
+  let volatileRecalculation = "";
+  try {
+    await googleRequest(
+      accessToken,
+      spreadsheetId,
+      ":batchUpdate",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          requests: [{
+            updateSpreadsheetProperties: {
+              properties: { autoRecalc: "MINUTE" },
+              fields: "autoRecalc",
+            },
+          }],
+        }),
+      },
+    );
+    const calculation = await googleRequest(
+      accessToken,
+      spreadsheetId,
+      "?fields=properties(autoRecalc)",
+      { method: "GET" },
+    );
+    const properties = calculation.properties as Json | undefined;
+    volatileRecalculation = String(properties?.autoRecalc ?? "");
+    if (volatileRecalculation !== "MINUTE") {
+      throw new Error("spreadsheet_minute_recalculation_not_confirmed");
+    }
+  } catch (error) {
+    throw new Error(
+      "spreadsheet_recalculation_setting_failed: " + safeMessage(error),
+    );
+  }
+
   return {
     datasets: orderedDatasets.length,
+    volatileRecalculation,
     totalRows: rows.reduce((sum, row) => sum + Number(row[1] ?? 0), 0),
     failed: sourceRows.reduce(
       (sum, row) => sum + Number(row.failed_count ?? 0),
@@ -909,6 +1019,22 @@ async function runWriteProbe(
     "?fields=spreadsheetId,properties(title),sheets(properties(title,sheetId))",
     {
       method: "GET",
+    },
+  );
+  await googleRequest(
+    token,
+    spreadsheetId,
+    ":batchUpdate",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        requests: [{
+          updateSpreadsheetProperties: {
+            properties: { autoRecalc: "MINUTE" },
+            fields: "autoRecalc",
+          },
+        }],
+      }),
     },
   );
   const probeCell = "'SYNC_STATUS'!Z1000";

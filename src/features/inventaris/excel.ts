@@ -32,6 +32,7 @@ const STATUS_LABELS: Record<string, string> = {
   damaged: "Rusak",
   lost: "Hilang",
   inactive: "Dinonaktifkan",
+  sold: "Terjual",
   active: "Aktif",
   planned: "Direncanakan",
   in_progress: "Sedang dikerjakan",

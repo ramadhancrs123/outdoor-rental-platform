@@ -37,6 +37,7 @@ import {
   registerInventoryUnits,
   type InventoryCommandResult,
   type RegisterInventoryUnitInput,
+  inventoryUnitDisplayLabel,
 } from "@/features/inventaris";
 import { getPurchase, listPurchases } from "@/features/pemasok";
 import { paths } from "@/routes/paths";
@@ -562,17 +563,17 @@ export function InventoryCreate() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div><p className="text-xs text-muted-foreground">Barang</p><p className="mt-1 font-semibold">{selectedProduct?.nama ?? "—"}</p></div>
                 <div><p className="text-xs text-muted-foreground">Jumlah unit</p><p className="mt-1 font-semibold">{createdUnits.length} unit</p></div>
-                <div><p className="text-xs text-muted-foreground">Kode unit pertama</p><p className="mt-1 font-semibold">{(createdUnits[0]?.kode_unit ?? form.kodeUnit) || "—"}</p></div>
+                <div><p className="text-xs text-muted-foreground">Unit pertama</p><p className="mt-1 font-semibold">{createdUnits[0]?.kode_unit ? inventoryUnitDisplayLabel(createdUnits[0].kode_unit) : "Unit fisik"}</p><p className="mt-0.5 break-all font-mono text-[10px] text-muted-foreground">Kode: {(createdUnits[0]?.kode_unit ?? form.kodeUnit) || "—"}</p></div>
                 <div><p className="text-xs text-muted-foreground">Lokasi</p><p className="mt-1 font-semibold">{selectedLocation?.nama ?? "Belum ditentukan"}</p></div>
                 <div><p className="text-xs text-muted-foreground">Status</p><Badge variant="secondary" className="mt-1 rounded-full">Siap Disewakan</Badge></div>
               </div>
             </div>
             {createdUnits.length > 0 ? (
               <div className="w-full max-w-md rounded-xl border p-3 text-left">
-                <p className="text-xs font-semibold text-muted-foreground">Kode unit otomatis</p>
+                <p className="text-xs font-semibold text-muted-foreground">Daftar unit yang didaftarkan</p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {createdUnits.slice(0, 8).map((unit) => (
-                    <Badge key={unit.unit_barang_id} variant="outline" className="rounded-md font-mono">{unit.kode_unit ?? unit.unit_barang_id.slice(0, 8)}</Badge>
+                    <Badge key={unit.unit_barang_id} variant="outline" className="rounded-md">{inventoryUnitDisplayLabel(unit.kode_unit ?? "")} · {unit.kode_unit ?? unit.unit_barang_id.slice(0, 8)}</Badge>
                   ))}
                   {createdUnits.length > 8 ? <Badge variant="secondary" className="rounded-md">+{createdUnits.length - 8} lainnya</Badge> : null}
                 </div>

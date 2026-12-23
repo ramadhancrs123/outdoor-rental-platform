@@ -302,14 +302,14 @@ export function Dashboard() {
         financePeriod.period.startDate,
         financePeriod.period.endDateExclusive,
       ).catch(() => null),
-      listRentals(usahaId, { ...DEFAULT_RENTAL_LIST_FILTERS, pageSize: 50 }),
+      listRentals(usahaId, { ...DEFAULT_RENTAL_LIST_FILTERS, sort: "schedule_desc", pageSize: 50 }),
       listReturnQueue(usahaId, { search: "", page: 1, pageSize: 50, rentalStatus: "all", dueState: "all" }),
       listReservations(usahaId, { search: "", status: "all", page: 1, pageSize: 50 }),
-      listInventoryUnits(usahaId, inventoryQuery),
-      listInventoryUnits(usahaId, { ...inventoryQuery, status: "ready" }),
-      listInventoryUnits(usahaId, { ...inventoryQuery, status: "rented" }),
-      listInventoryUnits(usahaId, { ...inventoryQuery, status: "maintenance" }),
-      listInventoryUnits(usahaId, { ...inventoryQuery, status: "inactive" }),
+      listInventoryUnits(usahaId, inventoryQuery, { barangStatus: "active" }),
+      listInventoryUnits(usahaId, { ...inventoryQuery, status: "ready" }, { barangStatus: "active" }),
+      listInventoryUnits(usahaId, { ...inventoryQuery, status: "rented" }, { barangStatus: "active" }),
+      listInventoryUnits(usahaId, { ...inventoryQuery, status: "maintenance" }, { barangStatus: "active" }),
+      listInventoryUnits(usahaId, { ...inventoryQuery, status: "inactive" }, { barangStatus: "active" }),
     ])
       .then(([
         notificationData,
@@ -1001,7 +1001,7 @@ export function Dashboard() {
                 ["Ready", inventoryCounts.ready, paths.inventaris + "?status=ready"],
                 ["Disewa", inventoryCounts.rented, paths.inventaris + "?status=rented"],
                 ["Perawatan", inventoryCounts.maintenance, paths.inventaris + "?status=maintenance"],
-                ["Tidak Aktif", inventoryCounts.inactive, paths.inventaris + "?status=inactive"],
+                ["Unit Nonaktif", inventoryCounts.inactive, paths.inventaris + "?status=inactive"],
               ].map(([label, value, href]) => (
                 <Link key={label} to={href as string} className="rounded-lg bg-background px-2 py-2 text-center hover:bg-card">
                   <span className="block text-[8px] text-muted-foreground">{label}</span>

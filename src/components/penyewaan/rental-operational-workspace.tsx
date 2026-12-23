@@ -1,18 +1,20 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardCheck, Loader2, RotateCcw, ShieldAlert, Wrench } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardCheck, Loader2, Package, RotateCcw, ShieldAlert, Sparkles, Wrench } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
+  getOperationalReturnUnitPresentation,
   getOperationalReturnWorkspace,
   processOperationalUnitReturns,
   type OperationalReturnUnitState,
 } from "@/features/pengembalian/operational";
-import { formatRentalDateTime } from "@/features/penyewaan";
+import { formatRentalDateTime, formatRentalMoney } from "@/features/penyewaan";
 import { paths } from "@/routes/paths";
 
 export type RentalOperationalWorkspaceProps = {
@@ -26,6 +28,13 @@ export type RentalOperationalWorkspaceProps = {
 type ConditionChoice = "normal" | "dirty" | "damage" | "missing_component" | "loss";
 type BatchProgress = { index: number; total: number; unitBarangId: string };
 type BatchFailure = { unitBarangId?: string; message: string; unknownOutcome: boolean };
+type RentalCompletionSummary = {
+  renterName: string;
+  startAt: string | null;
+  returnAt: string | null;
+  totalAmount: string | number;
+  currencyCode: string;
+};
 
 const EMPTY_OPERATIONAL_UNITS: OperationalReturnUnitState[] = [];
 
@@ -91,7 +100,83 @@ function buildInspection(choice: ConditionChoice) {
 }
 
 function unitIdentity(unit: OperationalReturnUnitState) {
-  return unit.kode_unit + " · " + (unit.barang_nama ?? "Barang");
+  const productName = unit.barang_nama?.trim() || "Barang tidak dikenal";
+  return unit.varian_nama?.trim() ? productName + " · " + unit.varian_nama.trim() : productName;
+}
+
+function RentalCompletionDialog({
+  open,
+  onOpenChange,
+  summary,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  summary: RentalCompletionSummary | null;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        data-testid="rental-completion-dialog"
+        className="max-h-[min(90dvh,640px)] w-[calc(100%-1.5rem)] max-w-[420px] gap-0 overflow-y-auto rounded-[28px] border-border/70 p-0 shadow-[0_28px_90px_rgba(15,23,42,.24)] duration-300 sm:w-full"
+      >
+        <div className="relative isolate overflow-hidden px-4 pb-5 pt-7 text-center sm:px-6 sm:pb-6 sm:pt-8">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-44 bg-gradient-to-b from-emerald-500/[0.12] via-emerald-500/[0.055] to-transparent" />
+          <div className="relative mx-auto grid size-[78px] place-items-center rounded-full border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 shadow-[0_0_0_9px_rgba(16,185,129,.045)] motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:fade-in motion-safe:duration-500 motion-reduce:animate-none dark:text-emerald-400">
+            <Check className="size-9 stroke-[2.7]" aria-hidden="true" />
+            <span className="absolute -right-1 -top-1 grid size-6 place-items-center rounded-full border-2 border-background bg-emerald-500 text-white">
+              <Sparkles className="size-3" aria-hidden="true" />
+            </span>
+          </div>
+
+          <DialogTitle className="mt-5 text-[19px] font-bold leading-tight tracking-tight sm:text-[21px]">
+            Penyewaan Berhasil Diselesaikan
+          </DialogTitle>
+          <DialogDescription className="mx-auto mt-2 max-w-[300px] text-[11px] leading-[1.6] sm:text-xs">
+            Pengembalian dan pemeriksaan seluruh barang telah berhasil diselesaikan.
+          </DialogDescription>
+
+          <div className="mt-5 overflow-hidden rounded-2xl border border-border/70 bg-card/90 text-left shadow-sm">
+            <div className="flex items-center gap-3 px-3.5 py-3.5 sm:px-4">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
+                <Package className="size-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[9px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Penyewa</p>
+                <p className="mt-0.5 truncate text-[13px] font-bold">{summary?.renterName || "Penyewa"}</p>
+              </div>
+            </div>
+            <Separator />
+            <div className="grid grid-cols-2 divide-x divide-border/70">
+              <div className="min-w-0 px-3.5 py-3 sm:px-4">
+                <p className="text-[9px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Mulai sewa</p>
+                <p className="mt-1 text-[10px] font-semibold leading-4 sm:text-[11px]">{formatRentalDateTime(summary?.startAt)}</p>
+              </div>
+              <div className="min-w-0 px-3.5 py-3 sm:px-4">
+                <p className="text-[9px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Selesai sewa</p>
+                <p className="mt-1 text-[10px] font-semibold leading-4 sm:text-[11px]">{formatRentalDateTime(summary?.returnAt)}</p>
+              </div>
+            </div>
+            <Separator />
+            <div className="flex items-center justify-between gap-3 bg-muted/25 px-3.5 py-3 sm:px-4">
+              <span className="text-[10px] font-medium text-muted-foreground">Total penyewaan</span>
+              <span className="text-[15px] font-extrabold tracking-tight tabular-nums sm:text-base">
+                {formatRentalMoney(summary?.totalAmount ?? 0, summary?.currencyCode ?? "IDR")}
+              </span>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            data-testid="rental-completion-close"
+            className="mt-5 h-11 w-full rounded-xl bg-emerald-600 text-xs font-semibold text-white shadow-[0_7px_20px_rgba(5,150,105,.2)] transition-[transform,background-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:bg-emerald-700 hover:shadow-[0_10px_24px_rgba(5,150,105,.24)] active:translate-y-0 motion-reduce:transform-none"
+            onClick={() => onOpenChange(false)}
+          >
+            Selesai <Check className="ml-1 size-4" aria-hidden="true" />
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rentalStatus, onChanged }: RentalOperationalWorkspaceProps) {
@@ -100,6 +185,8 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
   const [conditionExpanded, setConditionExpanded] = useState<Record<string, boolean>>({});
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [batchFailure, setBatchFailure] = useState<BatchFailure | null>(null);
+  const [completionOpen, setCompletionOpen] = useState(false);
+  const [completionSummary, setCompletionSummary] = useState<RentalCompletionSummary | null>(null);
 
   const workspace = useQuery({
     queryKey: ["penyewaan", "operational-return-workspace", usahaId, penyewaanId],
@@ -109,6 +196,12 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
   });
 
   const units = workspace.data?.operational_units ?? EMPTY_OPERATIONAL_UNITS;
+  const unitPresentation = useQuery({
+    queryKey: ["penyewaan", "operational-return-unit-presentation", usahaId, penyewaanId, units.map((unit) => unit.unit_barang_id).join(",")],
+    queryFn: () => getOperationalReturnUnitPresentation(usahaId, units),
+    enabled: Boolean(workspace.data && units.length),
+    staleTime: 60_000,
+  });
   const selectedUnits = units.filter(
     (unit) => !unit.return && unit.unit_status === "rented" && Boolean(condition[unit.unit_barang_id]),
   );
@@ -153,7 +246,7 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
         unitBarangId: targets[0]?.unit_barang_id ?? "",
       });
     },
-    onSuccess: async (result) => {
+    onSuccess: async (result, targets) => {
       const processedIds = result.processed.map((item) => item.unitBarangId);
       if (processedIds.length) {
         setCondition((current) => {
@@ -164,6 +257,23 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
       }
 
       setBatchProgress(null);
+      const completedAllOutstanding = summary.outstanding > 0
+        && targets.length === summary.outstanding
+        && result.processed.length === targets.length;
+
+      if (result.state === "completed" && completedAllOutstanding) {
+        setCompletionSummary({
+          renterName: workspace.data?.renter?.nama_lengkap?.trim() || "Penyewa",
+          startAt: workspace.data?.rental.jadwal_mulai ?? null,
+          returnAt: workspace.data?.rental.jadwal_kembali ?? null,
+          totalAmount: workspace.data?.rental.total_amount ?? 0,
+          currencyCode: workspace.data?.rental.currency_code ?? "IDR",
+        });
+        // Open immediately from the successful command result. Do not make the
+        // success feedback depend on a read-model refresh or parent re-render.
+        setCompletionOpen(true);
+      }
+
       if (result.state !== "completed") {
         setBatchFailure({
           unitBarangId: result.failedUnitId,
@@ -198,11 +308,18 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
   }
 
   if (workspace.isPending) {
-    return <Card data-testid="rental-operational-workspace"><CardContent className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">Memuat status operasional rental…</CardContent></Card>;
+    return (
+      <>
+        <RentalCompletionDialog open={completionOpen} onOpenChange={setCompletionOpen} summary={completionSummary} />
+        <Card data-testid="rental-operational-workspace"><CardContent className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">Memuat status operasional rental…</CardContent></Card>
+      </>
+    );
   }
 
   if (workspace.error || !workspace.data) {
     return (
+      <>
+      <RentalCompletionDialog open={completionOpen} onOpenChange={setCompletionOpen} summary={completionSummary} />
       <Card data-testid="rental-operational-workspace">
         <CardContent className="p-4">
           <Alert variant="destructive">
@@ -215,6 +332,7 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
           </Alert>
         </CardContent>
       </Card>
+      </>
     );
   }
 
@@ -252,6 +370,11 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
 
   return (
     <section id="rental-operational" data-testid="rental-operational-workspace" className="rounded-[22px] border border-border/65 bg-card shadow-[0_8px_28px_rgba(28,67,56,.06)]">
+      <RentalCompletionDialog
+        open={completionOpen}
+        onOpenChange={setCompletionOpen}
+        summary={completionSummary}
+      />
       <div className="border-b border-border/60 px-3.5 py-3.5 sm:px-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-2.5">
@@ -294,30 +417,54 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
 
       <div className="space-y-2.5 p-3.5 sm:p-4">
         {units.map((unit) => {
+          const displayUnit = {
+            ...unit,
+            ...(unitPresentation.data?.[unit.unit_barang_id] ?? {}),
+          };
           const selected = condition[unit.unit_barang_id];
           const selectedOption = CONDITION_OPTIONS.find((option) => option.value === selected);
           const isThisMutation = mutation.isPending && batchProgress?.unitBarangId === unit.unit_barang_id;
           const isFailed = batchFailure?.unitBarangId === unit.unit_barang_id;
           return (
-            <div key={unit.unit_barang_id} className="rounded-2xl border border-border/70 bg-background p-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[12px] font-bold">{unitIdentity(unit)}</p>
-                  <p className="mt-0.5 text-[9px] text-muted-foreground">
+            <div
+              key={unit.unit_barang_id}
+              data-testid="operational-unit-card"
+              data-unit-id={unit.unit_barang_id}
+              className="rounded-xl border border-border/70 bg-background p-2.5 sm:p-3"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="size-11 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-muted/35 sm:size-12">
+                  {displayUnit.photo_url ? (
+                    <img
+                      src={displayUnit.photo_url}
+                      alt={unitIdentity(displayUnit)}
+                      loading="lazy"
+                      decoding="async"
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <span className="grid size-full place-items-center text-muted-foreground" aria-label="Foto barang belum tersedia">
+                      <Package className="size-5" aria-hidden="true" />
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-bold leading-4">{unitIdentity(displayUnit)}</p>
+                  <p className="mt-0.5 text-[9px] leading-4 text-muted-foreground">
                     {unit.return
                       ? "Diterima " + formatRentalDateTime(unit.return.diterima_at)
                       : unit.unit_status === "rented"
-                        ? "Belum diterima dari penyewa"
+                        ? null
                         : "Perlu verifikasi · status inventaris " + unit.unit_status}
                   </p>
                 </div>
-                <Badge variant={unit.return ? (unit.readiness_state === "ready" ? "outline" : "secondary") : unit.unit_status === "rented" ? "secondary" : "destructive"} className="shrink-0 rounded-full text-[9px]">
-                  {unit.return ? readinessLabel(unit.readiness_state) : unit.unit_status === "rented" ? "Belum kembali" : "Status " + unit.unit_status}
+                <Badge variant={unit.return ? (unit.readiness_state === "ready" ? "outline" : "secondary") : unit.unit_status === "rented" ? "secondary" : "destructive"} className="max-w-[116px] shrink-0 rounded-full text-[9px]">
+                  {unit.return ? readinessLabel(unit.readiness_state) : unit.unit_status === "rented" ? "Belum kembali" : "Perlu verifikasi"}
                 </Badge>
               </div>
 
               {unit.return ? (
-                <div className="mt-3 rounded-xl bg-muted/15 px-3 py-2.5">
+                <div className="mt-2.5 rounded-lg bg-muted/15 px-2.5 py-2">
                   <div className="flex items-center gap-2 text-[10px] font-semibold">
                     {unit.readiness_state === "ready" ? (
                       <CheckCircle2 className="size-3.5 text-emerald-600" />
@@ -345,7 +492,7 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
                   )}
                 </div>
               ) : canProcess && unit.unit_status === "rented" ? (
-                <div className="mt-3 space-y-2 rounded-xl border border-dashed p-2.5">
+                <div className="mt-2.5 space-y-2 rounded-lg border border-dashed p-2">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2 text-[10px] font-semibold">
                       <ClipboardCheck className="size-3.5 text-primary" />
@@ -380,7 +527,7 @@ export function RentalOperationalWorkspace({ usahaId, penyewaanId, enabled, rent
                   </Button>
 
                   {conditionExpanded[unit.unit_barang_id] ? (
-                    <div id={"condition-options-" + unit.unit_barang_id} role="radiogroup" aria-label={"Kondisi " + unitIdentity(unit)} className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    <div id={"condition-options-" + unit.unit_barang_id} role="radiogroup" aria-label={"Kondisi " + unitIdentity(displayUnit)} className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                       {CONDITION_OPTIONS.map((option) => {
                         const isSelected = selected === option.value;
                         return (

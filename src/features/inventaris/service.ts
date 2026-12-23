@@ -233,10 +233,25 @@ async function findRelatedIds(usahaId: string, search: string) {
   };
 }
 
-export async function listInventoryUnits(usahaId: string, filters: InventoryListFilters) {
+export async function listInventoryUnits(
+  usahaId: string,
+  filters: InventoryListFilters,
+  options: { barangStatus?: "active" | "inactive"; excludeUnitStatuses?: string[] } = {},
+) {
   const start = (filters.page - 1) * filters.pageSize;
   const end = start + filters.pageSize - 1;
-  let query = supabase.from("unit_barang").select(UNIT_SELECT, { count: "exact" }).eq("usaha_id", usahaId);
+  const unitSelect = options.barangStatus
+    ? UNIT_SELECT.replace(
+        "barang:barang!unit_barang_tenant_fk(",
+        "barang:barang!unit_barang_tenant_fk!inner(",
+      )
+    : UNIT_SELECT;
+  let query = supabase.from("unit_barang").select(unitSelect, { count: "exact" }).eq("usaha_id", usahaId);
+
+  if (options.barangStatus) query = query.eq("barang.status", options.barangStatus);
+  if (options.excludeUnitStatuses?.length) {
+    query = query.not("status", "in", "(" + options.excludeUnitStatuses.join(",") + ")");
+  }
 
   if (filters.status !== "all") query = query.eq("status", filters.status);
   if (filters.barangId !== "all") query = query.eq("barang_id", filters.barangId);
@@ -1103,7 +1118,7 @@ export async function getInventoryProductDetail(
   usahaId: string,
   productId: string,
 ): Promise<InventoryProductDetail> {
-  const [productResult, variantsResult, mediaResult, summaryRows, unitsResult] = await Promise.all([
+  const [productResult, variantsResult, mediaResult, summaryRows] = await Promise.all([
     supabase
       .from("barang")
       .select("barang_id,usaha_id,kategori_barang_id,nama,slug,deskripsi,ringkasan_publik,status,is_public,updated_at,kategori:kategori_barang!barang_kategori_tenant_fk(kategori_barang_id,nama,status)")
@@ -1125,23 +1140,24 @@ export async function getInventoryProductDetail(
       .order("is_cover", { ascending: false })
       .order("urutan", { ascending: true }),
     listInventoryProductOverview(usahaId),
-    listInventoryUnits(usahaId, {
-      page: 1,
-      pageSize: 6,
-      search: "",
-      status: "all",
-      barangId: productId,
-      varianBarangId: "all",
-      locationId: "all",
-      availabilityContext: "all",
-      sort: "updated_desc",
-    }),
   ]);
 
   if (productResult.error) throw productResult.error;
   if (!productResult.data) throw new Error("Barang tidak ditemukan dalam Usaha aktif.");
   if (variantsResult.error) throw variantsResult.error;
   if (mediaResult.error) throw mediaResult.error;
+
+  const unitsResult = await listInventoryUnits(usahaId, {
+    page: 1,
+    pageSize: 6,
+    search: "",
+    status: "all",
+    barangId: productId,
+    varianBarangId: "all",
+    locationId: "all",
+    availabilityContext: "all",
+    sort: "updated_desc",
+  }, productResult.data.status === "active" ? { excludeUnitStatuses: ["inactive", "sold"] } : {});
 
   const summary = summaryRows.find((row) => row.barang_id === productId);
   if (!summary) throw new Error("Ringkasan Inventaris barang tidak ditemukan.");
@@ -1492,7 +1508,7 @@ export async function listQuantityInventoryStocks(usahaId: string): Promise<Inve
       barang_nama: parent.nama,
       varian_nama: variant.nama,
       satuan_jual: parent.satuan_jual || "pcs",
-      status: variant.status,
+      status: parent.status === "active" && variant.status === "active" ? "active" : "inactive",
       stock_quantity: quantity,
       average_unit_cost: averageCost,
       stock_value: averageCost == null ? null : quantity * averageCost,

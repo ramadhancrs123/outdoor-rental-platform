@@ -1,6 +1,6 @@
 import { createClientId } from "@/lib/client-id";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Loader2, Plus, Trash2, ShoppingBag, Store } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -309,16 +309,16 @@ export function PurchaseCreate() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 pb-24 lg:pb-10">
-      <header className="flex items-start gap-2">
-        <Button asChild variant="ghost" size="icon" className="-ml-2 rounded-xl" aria-label="Kembali ke pembelian"><Link to={paths.pembelian}><ArrowLeft /></Link></Button>
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">Pembelian</p>
-          <h1 className="text-[22px] font-bold tracking-tight">{editing ? "Ubah Draf Pembelian" : "Buat Draft Pembelian"}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{context.data.usahaNama}</p>
+      <header className="flex min-w-0 items-center gap-2.5">
+        <Button asChild variant="outline" size="icon" className="size-9 shrink-0 rounded-xl" aria-label="Kembali ke pembelian"><Link to={paths.pembelian}><ArrowLeft className="size-4" /></Link></Button>
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] text-muted-foreground">Pembelian</p>
+          <h1 className="truncate text-[20px] font-bold leading-6 tracking-tight sm:text-[23px]">{editing ? "Ubah Draf Pembelian" : "Buat Pembelian"}</h1>
         </div>
+        <span className="hidden max-w-48 truncate rounded-full border border-border/70 bg-card px-3 py-1.5 text-[10px] text-muted-foreground sm:inline-flex">{context.data.usahaNama}</span>
       </header>
 
-      <ProcurementSteps current={mode === "review" ? 2 : lineStep === 1 ? 1 : 2} labels={["Isi", "Tinjau", "Simpan"]} />
+      <ProcurementSteps current={mode === "review" ? 2 : lineStep} labels={["Data Pembelian", "Tinjau"]} />
 
       {mode === "unknown" || mode === "stale" || mode === "error" ? (
         <ProcurementCommandState
@@ -355,87 +355,89 @@ export function PurchaseCreate() {
       ) : (
         <>
           {purchaseNumberPreview.error && (!editing || editingDateChanged) ? <Alert variant="destructive"><AlertTitle>Nomor pembelian otomatis belum tersedia</AlertTitle><AlertDescription className="space-y-2"><p>{errorMessage(purchaseNumberPreview.error)}</p><Button type="button" variant="outline" size="sm" className="rounded-xl" onClick={() => void purchaseNumberPreview.refetch()}>Coba lagi</Button></AlertDescription></Alert> : null}
-          <Card className="rounded-2xl shadow-sm">
-            <CardHeader><CardTitle className="text-base">Informasi Pembelian</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
+          <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+            <CardHeader className="border-b border-border/60 px-3.5 py-3 sm:px-4"><CardTitle className="flex items-center gap-2 text-[13px]"><Store className="size-4 text-primary" />Data Pembelian</CardTitle></CardHeader>
+            <CardContent className="space-y-3 p-3.5 sm:p-4">
               <div className="space-y-2">
                 <label htmlFor="purchase-supplier" className="text-sm font-medium">Pemasok <span className="text-destructive">*</span></label>
                 <Select value={form.pemasokId ?? ""} onValueChange={(value) => setForm((current) => ({ ...current, pemasokId: value || null }))}>
-                  <SelectTrigger id="purchase-supplier" className="h-11 rounded-xl"><SelectValue placeholder="Pilih pemasok aktif" /></SelectTrigger>
+                  <SelectTrigger id="purchase-supplier" className="h-10 rounded-xl border-border/70 text-xs"><SelectValue placeholder="Pilih pemasok aktif" /></SelectTrigger>
                   <SelectContent>
                     {(suppliers.data ?? []).map((supplier) => <SelectItem key={supplier.pemasok_id} value={supplier.pemasok_id}>{supplier.nama}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 {(suppliers.data ?? []).length === 0 ? (
-                  <div className="rounded-xl border border-dashed p-3 text-sm">
-                    <p className="font-medium">Belum ada pemasok aktif.</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">Buat master pemasok terlebih dahulu. Setelah disimpan sebagai aktif, pemasok akan muncul di pilihan pembelian.</p>
-                    <Button asChild variant="outline" size="sm" className="mt-3 rounded-xl"><Link to={paths.pemasok + "/create"}><Plus />Tambah Pemasok</Link></Button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed p-3">
+                    <p className="text-xs text-muted-foreground">Belum ada pemasok aktif.</p>
+                    <Button asChild variant="outline" size="sm" className="h-8 rounded-lg px-2.5 text-[10px]"><Link to={paths.pemasok + "/create"}><Plus className="size-3.5" />Tambah Pemasok</Link></Button>
                   </div>
                 ) : null}
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="grid gap-2 text-sm font-medium" htmlFor="purchase-number">Nomor Pembelian <span className="text-xs font-normal text-muted-foreground">(otomatis berdasarkan tanggal)</span><Input id="purchase-number" value={displayPurchaseNumber} readOnly className="h-11 rounded-xl bg-muted/40" placeholder="PB-YYYY-MM-DD dibuat otomatis dari tanggal" /></label>
-                <label className="grid gap-2 text-sm font-medium" htmlFor="purchase-date">Tanggal Pembelian <span className="text-destructive">*</span><Input id="purchase-date" type="date" value={form.tanggalPembelian} onChange={(event) => setForm((current) => ({ ...current, tanggalPembelian: event.target.value }))} className="h-11 rounded-xl" />{editingDateChanged ? <span className="text-xs font-normal text-muted-foreground">Nomor akan mengikuti tanggal baru secara otomatis.</span> : null}</label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-2 text-sm font-medium" htmlFor="purchase-number">Nomor Pembelian <span className="text-xs font-normal text-muted-foreground">(otomatis berdasarkan tanggal)</span><Input id="purchase-number" value={displayPurchaseNumber} readOnly className="h-10 rounded-xl border-border/70 bg-muted/40 text-xs" placeholder="PB-YYYY-MM-DD dibuat otomatis dari tanggal" /></label>
+                <label className="grid gap-2 text-sm font-medium" htmlFor="purchase-date">Tanggal Pembelian <span className="text-destructive">*</span><Input id="purchase-date" type="date" value={form.tanggalPembelian} onChange={(event) => setForm((current) => ({ ...current, tanggalPembelian: event.target.value }))} className="h-10 rounded-xl border-border/70 text-xs" />{editingDateChanged ? <span className="text-xs font-normal text-muted-foreground">Nomor akan mengikuti tanggal baru secara otomatis.</span> : null}</label>
               </div>
 
-              <label className="grid gap-2 text-sm font-medium" htmlFor="purchase-note">Catatan (Opsional)<Textarea id="purchase-note" value={form.catatan ?? ""} onChange={(event) => setForm((current) => ({ ...current, catatan: event.target.value }))} rows={4} className="rounded-xl" placeholder="Catatan pembelian..." /></label>
+              <label className="grid gap-1.5 text-[11px] font-medium" htmlFor="purchase-note">Catatan <span className="font-normal text-muted-foreground">(opsional)</span><Textarea id="purchase-note" value={form.catatan ?? ""} onChange={(event) => setForm((current) => ({ ...current, catatan: event.target.value }))} rows={2} className="min-h-16 rounded-xl border-border/70 text-xs" placeholder="Catatan tambahan..." /></label>
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl shadow-sm">
-            <CardHeader className="flex-row items-center justify-between gap-3">
-              <div><CardTitle className="text-base">Item Pembelian</CardTitle><p className="text-sm text-muted-foreground">Tambahkan barang atau varian yang dibeli.</p></div>
-              <Button type="button" variant="outline" className="rounded-xl" onClick={addLine}><Plus />Tambah Item</Button>
+          <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+            <CardHeader className="flex-row items-center justify-between gap-3 border-b border-border/60 px-3.5 py-3 sm:px-4">
+              <div className="flex min-w-0 items-center gap-2"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><ShoppingBag className="size-4" /></span><div className="min-w-0"><CardTitle className="text-[13px]">Item Pembelian</CardTitle><p className="mt-0.5 text-[10px] text-muted-foreground">{(form.lines ?? []).length} baris barang</p></div></div>
+              <Button type="button" variant="outline" size="sm" className="h-8 shrink-0 rounded-lg px-2.5 text-[10px]" onClick={addLine}><Plus className="size-3.5" />Tambah Item</Button>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-2.5 p-3">
               {(form.lines ?? []).map((line, index) => {
                 const availableVariants = (variants.data ?? []).filter((variant) => variant.barang_id === line.barangId);
                 const selectedProduct = (catalog.data ?? []).find((item) => item.barang_id === line.barangId);
                 const subtotal = Number(line.jumlah || 0) * Number(line.unitPrice || 0);
 
                 return (
-                  <Card key={index} className="rounded-2xl border shadow-none">
-                    <CardContent className="space-y-4 p-4">
+                  <Card key={index} className="rounded-xl border-border/70 shadow-none">
+                    <CardContent className="space-y-2.5 p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-semibold">Item {index + 1}</p>
-                        <Button type="button" size="icon" variant="ghost" className="rounded-xl text-destructive" disabled={(form.lines ?? []).length === 1} onClick={() => removeLine(index)} aria-label={"Hapus item " + (index + 1)}><Trash2 /></Button>
+                        <p className="text-[11px] font-bold">Item {index + 1}</p>
+                        <Button type="button" size="icon" variant="ghost" className="size-7 rounded-lg text-muted-foreground hover:text-destructive" disabled={(form.lines ?? []).length === 1} onClick={() => removeLine(index)} aria-label={"Hapus item " + (index + 1)}><Trash2 className="size-3.5" /></Button>
                       </div>
 
-                      <label className="grid gap-2 text-sm font-medium">Barang <span className="text-destructive">*</span>
+                      <label className="grid gap-1.5 text-[11px] font-semibold">Barang <span className="text-destructive">*</span>
                         <Select value={line.barangId ?? ""} onValueChange={(value) => updateLine(index, { barangId: value, varianBarangId: null })}>
-                          <SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Pilih barang" /></SelectTrigger>
+                          <SelectTrigger className="h-10 rounded-xl border-border/70 text-xs"><SelectValue placeholder="Pilih barang" /></SelectTrigger>
                           <SelectContent>{(catalog.data ?? []).map((item) => <SelectItem key={item.barang_id} value={item.barang_id}>{item.nama}</SelectItem>)}</SelectContent>
                         </Select>
                         {!selectedProduct && line.barangId ? <span className="text-xs text-destructive">Barang tidak lagi tersedia.</span> : null}
                       </label>
 
-                      <label className="grid gap-2 text-sm font-medium">Varian
+                      <label className="grid gap-1.5 text-[11px] font-semibold">Varian
                         <Select value={line.varianBarangId ?? "none"} onValueChange={(value) => updateLine(index, { varianBarangId: value === "none" ? null : value })} disabled={!line.barangId}>
-                          <SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder={line.barangId ? "Pilih varian bila ada" : "Pilih barang dulu"} /></SelectTrigger>
+                          <SelectTrigger className="h-10 rounded-xl border-border/70 text-xs"><SelectValue placeholder={line.barangId ? "Pilih varian bila ada" : "Pilih barang dulu"} /></SelectTrigger>
                           <SelectContent><SelectItem value="none">Tanpa Varian</SelectItem>{availableVariants.map((variant) => <SelectItem key={variant.varian_barang_id} value={variant.varian_barang_id}>{variant.nama}</SelectItem>)}</SelectContent>
                         </Select>
                       </label>
 
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <label className="grid gap-2 text-sm font-medium">Jumlah <span className="text-destructive">*</span>
-                          <div className="flex items-center rounded-xl border bg-background">
-                            <button type="button" className="grid h-11 w-10 place-items-center text-muted-foreground" onClick={() => updateLine(index, { jumlah: String(Math.max(1, Number(line.jumlah || 1) - 1)) })} aria-label="Kurangi jumlah">−</button>
-                            <Input value={line.jumlah} onChange={(event) => updateLine(index, { jumlah: event.target.value })} className="h-11 border-x text-center" inputMode="decimal" />
-                            <button type="button" className="grid h-11 w-10 place-items-center text-muted-foreground" onClick={() => updateLine(index, { jumlah: String(Number(line.jumlah || 0) + 1) })} aria-label="Tambah jumlah">+</button>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <label className="grid gap-1.5 text-[11px] font-semibold">Jumlah <span className="text-destructive">*</span>
+                          <div className="flex h-10 items-center rounded-xl border border-border/70 bg-background">
+                            <button type="button" className="grid h-10 w-9 place-items-center text-muted-foreground" onClick={() => updateLine(index, { jumlah: String(Math.max(1, Number(line.jumlah || 1) - 1)) })} aria-label="Kurangi jumlah">−</button>
+                            <Input value={line.jumlah} onChange={(event) => updateLine(index, { jumlah: event.target.value })} className="h-10 min-w-0 border-x-0 px-1 text-center text-xs shadow-none" inputMode="decimal" />
+                            <button type="button" className="grid h-10 w-9 place-items-center text-muted-foreground" onClick={() => updateLine(index, { jumlah: String(Number(line.jumlah || 0) + 1) })} aria-label="Tambah jumlah">+</button>
                           </div>
                         </label>
-                        <label className="grid gap-2 text-sm font-medium">Harga Beli / Unit <span className="text-destructive">*</span>
-                          <div className="flex"><Input type="number" min="0" value={line.unitPrice} onChange={(event) => updateLine(index, { unitPrice: event.target.value })} className="h-11 rounded-l-xl rounded-r-none" /><span className="grid min-w-14 place-items-center rounded-r-xl border border-l-0 bg-muted text-xs text-muted-foreground">IDR</span></div>
+                        <label className="grid gap-1.5 text-[11px] font-semibold">Harga Beli / Unit <span className="text-destructive">*</span>
+                          <div className="flex"><Input type="number" min="0" value={line.unitPrice} onChange={(event) => updateLine(index, { unitPrice: event.target.value })} className="h-10 min-w-0 rounded-l-xl rounded-r-none text-xs" /><span className="grid min-w-12 place-items-center rounded-r-xl border border-l-0 bg-muted text-[10px] text-muted-foreground">IDR</span></div>
                         </label>
                       </div>
 
-                      <label className="grid gap-2 text-sm font-medium">Deskripsi (Opsional)<Textarea rows={2} value={line.deskripsi ?? ""} onChange={(event) => updateLine(index, { deskripsi: event.target.value })} className="rounded-xl" placeholder="Deskripsi item..." /></label>
+                      <details open={Boolean(line.deskripsi)} className="rounded-lg border border-dashed border-border/70 px-2.5 py-2">
+                        <summary className="cursor-pointer list-none text-[10px] font-medium text-muted-foreground">Deskripsi item <span className="font-normal">(opsional)</span></summary>
+                        <Textarea rows={2} value={line.deskripsi ?? ""} onChange={(event) => updateLine(index, { deskripsi: event.target.value })} className="mt-2 min-h-14 rounded-lg text-xs" placeholder="Catatan singkat item..." />
+                      </details>
 
-                      <div className="flex items-center justify-between rounded-xl bg-muted/40 px-3 py-2.5">
-                        <span className="text-xs text-muted-foreground">Subtotal Preview</span>
-                        <span className="text-sm font-bold">{formatPurchaseMoney(subtotal, "IDR")}</span>
+                      <div className="flex items-center justify-between rounded-lg bg-muted/45 px-3 py-2">
+                        <span className="text-[10px] text-muted-foreground">Subtotal</span>
+                        <span className="text-xs font-bold tabular-nums">{formatPurchaseMoney(subtotal, "IDR")}</span>
                       </div>
                     </CardContent>
                   </Card>
@@ -444,15 +446,12 @@ export function PurchaseCreate() {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl shadow-sm">
-            <CardContent className="space-y-3 p-4">
-              <div className="flex items-end justify-between"><div><p className="text-xs text-muted-foreground">Total (Preview)</p><p className="text-[28px] font-bold tracking-tight">{formatPurchaseMoney(totalPreview, "IDR")}</p></div><p className="text-right text-xs text-muted-foreground">Client preview</p></div>
-              <Alert className="border-sky-500/20 bg-sky-50/50"><AlertDescription className="text-xs">Total final akan dikonfirmasi oleh server saat disimpan.</AlertDescription></Alert>
-            </CardContent>
-          </Card>
-
-          <div className="sticky bottom-2 z-20 rounded-2xl border bg-background/95 p-2 shadow-lg backdrop-blur">
-            <Button className="h-12 w-full rounded-xl" disabled={!ready || !form.pemasokId || (!editing && (purchaseNumberPreview.isPending || !purchaseNumberPreview.data))} onClick={() => setMode("review")}>Lanjut ke Tinjau <ArrowRight /></Button>
+          <div className="flex items-center gap-3 rounded-2xl border border-border/80 bg-background/95 p-2.5 shadow-sm sm:shadow-none">
+            <div className="min-w-0 flex-1 pl-1">
+              <p className="text-[9px] text-muted-foreground">Total sementara</p>
+              <p className="truncate text-[15px] font-bold tabular-nums">{formatPurchaseMoney(totalPreview, "IDR")}</p>
+            </div>
+            <Button className="h-10 shrink-0 rounded-xl px-4 text-xs" disabled={!ready || !form.pemasokId || (!editing && (purchaseNumberPreview.isPending || !purchaseNumberPreview.data))} onClick={() => setMode("review")}>Tinjau <ArrowRight className="size-4" /></Button>
           </div>
         </>
       )}
@@ -508,12 +507,9 @@ function Review({
 
   return (
     <>
-      <Card className="rounded-2xl shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-base">Tinjau Pembelian</CardTitle>
-          <p className="text-sm text-muted-foreground">Periksa jumlah dan total sebelum disimpan atau dibayar.</p>
-        </CardHeader>
-        <CardContent className="space-y-3">
+      <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+        <CardHeader className="border-b border-border/60 px-3.5 py-3"><CardTitle className="text-[13px]">Tinjau Pembelian</CardTitle></CardHeader>
+        <CardContent className="space-y-2 p-3">
           <ReviewRow label="Pemasok" value={supplierName} />
           <ReviewRow label="Nomor Pembelian" value={displayPurchaseNumber} />
           <ReviewRow label="Tanggal" value={form.tanggalPembelian} />
@@ -521,22 +517,22 @@ function Review({
         </CardContent>
       </Card>
 
-      <Card className="rounded-2xl shadow-sm">
-        <CardHeader className="flex-row items-center justify-between">
-          <CardTitle className="text-base">Daftar Item</CardTitle>
+      <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
+        <CardHeader className="flex-row items-center justify-between border-b border-border/60 px-3.5 py-3">
+          <CardTitle className="text-[13px]">Daftar Item</CardTitle>
           <Button variant="outline" size="sm" className="rounded-xl" onClick={onBack}>
             <ChevronDown className="size-4 rotate-90" />Ubah
           </Button>
         </CardHeader>
-        <CardContent className="space-y-2">
+        <CardContent className="space-y-1.5 p-3">
           {(form.lines ?? []).map((line, index) => {
             const productName = catalog.find((item) => item.barang_id === line.barangId)?.nama ?? "Barang";
             const variantName = line.varianBarangId
               ? variants.find((variant) => variant.varian_barang_id === line.varianBarangId)?.nama ?? "Varian tidak ditemukan"
               : "Tanpa varian";
             return (
-              <div key={index} className="flex items-center gap-3 rounded-xl border p-3">
-                <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-xs font-bold">{index + 1}</div>
+              <div key={index} className="flex items-center gap-2.5 rounded-xl border border-border/70 p-2.5">
+                <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-[10px] font-bold">{index + 1}</div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold">{productName}</p>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">{variantName} · {line.jumlah} × {formatPurchaseMoney(Number(line.unitPrice || 0), "IDR")}</p>
@@ -548,11 +544,11 @@ function Review({
         </CardContent>
       </Card>
 
-      <Card className="rounded-2xl shadow-sm">
-        <CardContent className="p-4">
-          <p className="text-xs text-muted-foreground">Total pembelian</p>
-          <p className="mt-1 text-[28px] font-bold">{formatPurchaseMoney(totalPreview, "IDR")}</p>
-          <p className="mt-1 text-xs text-muted-foreground">Total resmi divalidasi ulang oleh server.</p>
+      <Card className="rounded-2xl border-primary/15 bg-primary/[0.025] py-0 shadow-none">
+        <CardContent className="p-3.5">
+          <p className="text-[10px] text-muted-foreground">Total pembelian</p>
+          <p className="mt-0.5 text-[24px] font-bold tracking-tight tabular-nums">{formatPurchaseMoney(totalPreview, "IDR")}</p>
+          <p className="mt-0.5 text-[9px] text-muted-foreground">Dihitung ulang saat disimpan.</p>
         </CardContent>
       </Card>
 

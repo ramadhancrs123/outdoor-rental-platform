@@ -1,6 +1,11 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { ArrowRight, CalendarDays, Clock3, PackageCheck, RotateCcw } from "lucide-react";
+import { ArrowRight, CalendarDays, CheckCircle2, Clock3, Inbox, Package, PackageCheck, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { SmartBookingStatusBadge } from "@/components/reservasi/reservation-ui";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { listAkashaSmartBookings } from "@/features/akasha-smart-booking/service";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,6 +19,7 @@ import {
 import type {
   AkashaSmartBookingCalendar,
   AkashaSmartBookingCalendarAgendaItem,
+  AkashaSmartBookingListItem,
   AkashaSmartBookingStatus,
 } from "@/features/akasha-smart-booking/types";
 
@@ -38,29 +44,6 @@ function currency(value: number, code = "IDR") {
   }).format(value);
 }
 
-function statusLabel(status: AkashaSmartBookingStatus) {
-  const labels: Record<AkashaSmartBookingStatus, string> = {
-    received: "Menunggu konfirmasi",
-    reviewing: "Menunggu konfirmasi",
-    acknowledged: "Menunggu konfirmasi",
-    customer_action_required: "Menunggu pelanggan",
-    change_requested: "Perubahan diminta",
-    cancellation_pending: "Pembatalan diminta",
-    ready_for_checkout: "Siap diproses",
-    cancelled: "Dibatalkan",
-    expired: "Kedaluwarsa",
-    fulfilled: "Selesai",
-  };
-  return labels[status];
-}
-
-function statusVariant(status: AkashaSmartBookingStatus): "default" | "secondary" | "outline" | "destructive" {
-  if (status === "received" || status === "change_requested" || status === "cancellation_pending") return "default";
-  if (status === "customer_action_required") return "destructive";
-  if (status === "ready_for_checkout") return "secondary";
-  return "outline";
-}
-
 function AgendaItem({ item, selectedDate }: {
   item: AkashaSmartBookingCalendarAgendaItem
   selectedDate: string
@@ -81,9 +64,7 @@ function AgendaItem({ item, selectedDate }: {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-bold tracking-wide">{item.reference_code}</span>
-            <Badge variant={statusVariant(item.workflow_status)} className="h-5 rounded-full px-2 text-[10px]">
-              {statusLabel(item.workflow_status)}
-            </Badge>
+            <SmartBookingStatusBadge status={item.workflow_status} />
             {item.pending_change_count > 0 ? (
               <Badge variant="destructive" className="h-5 rounded-full px-2 text-[10px]">
                 {item.pending_change_count} perubahan
@@ -138,7 +119,56 @@ function AgendaItem({ item, selectedDate }: {
   );
 }
 
+type ConfirmationQueueTab = "pending" | "confirmed";
+const QUEUE_PAGE_SIZE = 10;
+const PENDING_CONFIRMATION_STATUSES: AkashaSmartBookingStatus[] = [
+  "received",
+  "reviewing",
+  "acknowledged",
+  "change_requested",
+];
+
+function ConfirmationQueueCard({ item }: { item: AkashaSmartBookingListItem }) {
+  const pickup = item.requested_pickup_date
+    ? dateLabel(item.requested_pickup_date, { day: "2-digit", month: "short" })
+    : "Jadwal belum ditentukan";
+  const returnDate = item.requested_return_date
+    ? dateLabel(item.requested_return_date, { day: "2-digit", month: "short" })
+    : null;
+  const quantity = item.line_summary.reduce((sum, line) => sum + Math.max(0, Number(line.quantity) || 0), 0);
+
+  return (
+    <Link
+      to={paths.reservasi + "/" + item.smart_booking_id}
+      data-testid="reservation-confirmation-queue-card"
+      className="block rounded-xl border border-border/70 bg-card px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold tracking-wide sm:text-[11px]">{item.reference_code}</span>
+            <SmartBookingStatusBadge status={item.workflow_status} />
+          </div>
+          <p className="mt-1 truncate text-[12px] font-bold sm:text-[13px]">{item.customer_name}</p>
+          <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{item.customer_phone}</p>
+        </div>
+        <p className="shrink-0 text-right text-[11px] font-bold tabular-nums">{currency(item.quote_total, item.currency_code)}</p>
+      </div>
+      <div className="mt-2 flex min-w-0 items-center justify-between gap-2 border-t border-border/60 pt-2 text-[10px] text-muted-foreground">
+        <span className="flex min-w-0 items-center gap-1 truncate">
+          <CalendarDays className="size-3 shrink-0" />
+          <span className="truncate">{pickup}{returnDate ? " → " + returnDate : ""}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1"><Package className="size-3" />{quantity} unit</span>
+      </div>
+    </Link>
+  );
+}
+
 export function ReservationCalendar({
+  usahaId,
+  pendingConfirmationCount,
+  confirmedCount,
   month,
   selectedDate,
   data,
@@ -150,6 +180,9 @@ export function ReservationCalendar({
   onShowList,
   todayBusinessDate,
 }: {
+  usahaId: string
+  pendingConfirmationCount: number
+  confirmedCount: number
   month: string
   selectedDate: string
   data?: AkashaSmartBookingCalendar
@@ -161,13 +194,107 @@ export function ReservationCalendar({
   onShowList: () => void
   todayBusinessDate: string
 }) {
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [queueTab, setQueueTab] = useState<ConfirmationQueueTab>("pending");
+  const [queuePage, setQueuePage] = useState(0);
   const range = getReservationCalendarRange(month);
+  const queueStatusList: AkashaSmartBookingStatus[] = queueTab === "pending"
+    ? PENDING_CONFIRMATION_STATUSES
+    : ["ready_for_checkout"];
+  const queue = useQuery({
+    queryKey: ["akasha-smart-booking", "calendar-confirmation-queue", usahaId, queueTab, queuePage],
+    enabled: queueOpen && Boolean(usahaId),
+    queryFn: async () => {
+      const perStatusLimit = (queuePage + 1) * QUEUE_PAGE_SIZE;
+      const results = await Promise.all(queueStatusList.map((status) => listAkashaSmartBookings({
+        usahaId,
+        status,
+        limit: perStatusLimit,
+        offset: 0,
+      })));
+      const items = results.flatMap((result) => result.items)
+        .sort((left, right) => right.created_at.localeCompare(left.created_at));
+      const total = results.reduce((sum, result) => sum + result.total, 0);
+      return {
+        items: items.slice(queuePage * QUEUE_PAGE_SIZE, (queuePage + 1) * QUEUE_PAGE_SIZE),
+        total,
+      };
+    },
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  });
+  const queueTotal = queueTab === "pending" ? pendingConfirmationCount : confirmedCount;
+  const queueTotalPages = Math.max(1, Math.ceil(queueTotal / QUEUE_PAGE_SIZE));
   const dayMap = new Map((data?.days ?? []).map((day) => [day.date, day]));
   const cells = Array.from({ length: 42 }, (_, index) => addCalendarDays(range.from, index));
   const agenda = data?.agenda ?? [];
 
   return (
     <section className="grid gap-2.5 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,0.8fr)]" data-testid="reservation-calendar">
+      <Dialog open={queueOpen} onOpenChange={(open) => { setQueueOpen(open); if (open) { setQueueTab("pending"); setQueuePage(0); } }}>
+        <DialogContent className="flex max-h-[88dvh] w-[calc(100%-1.25rem)] max-w-[520px] flex-col gap-0 overflow-hidden rounded-[24px] p-0 sm:w-full">
+          <DialogHeader className="border-b px-4 py-4 pr-12 text-left sm:px-5">
+            <DialogTitle className="text-base font-bold">Antrean Konfirmasi Reservasi</DialogTitle>
+            <DialogDescription className="text-[11px] leading-4">Pantau permintaan baru dan reservasi yang sudah dikonfirmasi admin.</DialogDescription>
+          </DialogHeader>
+          <div className="border-b border-border/60 px-3 py-3 sm:px-4">
+            <div className="grid grid-cols-2 gap-1 rounded-full bg-muted/60 p-1" role="tablist" aria-label="Filter antrean konfirmasi">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={queueTab === "pending"}
+                onClick={() => { setQueueTab("pending"); setQueuePage(0); }}
+                className={["flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[10px] font-semibold transition-colors sm:text-[11px]", queueTab === "pending" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"].join(" ")}
+              >
+                <Inbox className="size-3.5 shrink-0" />
+                <span className="truncate">Menunggu Konfirmasi</span>
+                <span className="tabular-nums">{pendingConfirmationCount}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={queueTab === "confirmed"}
+                onClick={() => { setQueueTab("confirmed"); setQueuePage(0); }}
+                className={["flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[10px] font-semibold transition-colors sm:text-[11px]", queueTab === "confirmed" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"].join(" ")}
+              >
+                <CheckCircle2 className="size-3.5 shrink-0" />
+                <span className="truncate">Sudah Dikonfirmasi</span>
+                <span className="tabular-nums">{confirmedCount}</span>
+              </button>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-3 sm:px-4">
+            {queue.isPending ? (
+              Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-[86px] rounded-xl" />)
+            ) : queue.error ? (
+              <div className="rounded-xl border border-destructive/25 bg-destructive/5 px-3 py-5 text-center">
+                <p className="text-xs font-semibold">Antrean belum dapat dimuat</p>
+                <p className="mt-1 text-[10px] text-muted-foreground">Periksa koneksi lalu coba kembali.</p>
+                <Button type="button" variant="outline" size="sm" className="mt-2 h-8 rounded-lg text-[11px]" onClick={() => void queue.refetch()}>Coba lagi</Button>
+              </div>
+            ) : !queue.data?.items.length ? (
+              <div className="flex min-h-36 flex-col items-center justify-center rounded-xl border border-dashed px-4 py-6 text-center">
+                <span className="grid size-10 place-items-center rounded-full bg-muted text-muted-foreground">
+                  {queueTab === "pending" ? <Inbox className="size-5" /> : <CheckCircle2 className="size-5" />}
+                </span>
+                <p className="mt-2 text-xs font-semibold">{queueTab === "pending" ? "Tidak ada reservasi menunggu konfirmasi" : "Belum ada reservasi dikonfirmasi"}</p>
+                <p className="mt-1 max-w-[260px] text-[10px] leading-4 text-muted-foreground">{queueTab === "pending" ? "Permintaan baru akan muncul di sini." : "Reservasi yang siap diproses akan muncul di sini."}</p>
+              </div>
+            ) : (
+              queue.data.items.map((item) => <ConfirmationQueueCard key={item.smart_booking_id} item={item} />)
+            )}
+          </div>
+          {queueTotal > 0 ? (
+            <div className="flex items-center justify-between gap-2 border-t border-border/70 px-3 py-3 sm:px-4">
+              <span className="text-[10px] text-muted-foreground">Halaman {queuePage + 1} dari {queueTotalPages} · {queueTotal} reservasi</span>
+              <div className="flex gap-1.5">
+                <Button type="button" variant="outline" size="sm" className="h-8 rounded-lg px-2.5 text-[10px]" disabled={queuePage === 0 || queue.isFetching} onClick={() => setQueuePage((value) => Math.max(0, value - 1))}>Sebelumnya</Button>
+                <Button type="button" variant="outline" size="sm" className="h-8 rounded-lg px-2.5 text-[10px]" disabled={queuePage + 1 >= queueTotalPages || queue.isFetching} onClick={() => setQueuePage((value) => Math.min(queueTotalPages - 1, value + 1))}>Berikutnya</Button>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
       <Card className="min-w-0 border-border/70 shadow-none">
         <CardHeader className="space-y-2 border-b border-border/60 px-3 py-2.5 sm:px-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -176,6 +303,11 @@ export function ReservationCalendar({
               <p className="mt-0.5 text-[10px] text-muted-foreground">Pilih tanggal untuk melihat agenda pelanggan.</p>
             </div>
             <div className="flex items-center gap-1">
+              <Button type="button" variant="outline" size="sm" className="h-8 gap-1 rounded-lg px-2 text-[10px] font-semibold sm:text-[11px]" onClick={() => setQueueOpen(true)}>
+                <Inbox className="size-3.5" />
+                <span className="hidden min-[390px]:inline">Antrean</span>
+                <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 tabular-nums text-amber-700 dark:text-amber-300">{pendingConfirmationCount}</span>
+              </Button>
               <Button variant="outline" size="icon" className="size-8" onClick={() => onMonthChange(shiftReservationCalendarMonth(month, -1))} aria-label="Bulan sebelumnya">
                 ‹
               </Button>

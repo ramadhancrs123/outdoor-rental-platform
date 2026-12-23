@@ -10,6 +10,8 @@ export type OperationalReturnUnitState = {
   barang_id: string;
   barang_nama?: string | null;
   varian_barang_id: string | null;
+  varian_nama?: string | null;
+  photo_url?: string | null;
   unit_status: string;
   kondisi_ringkas?: string | null;
   assignment: {
@@ -181,6 +183,119 @@ export async function getOperationalReturnWorkspace(
     returnRecords: legacyWorkspace.returnRecords,
     operational_units: raw.units,
   };
+}
+
+export type OperationalReturnUnitPresentation = {
+  barang_nama: string | null;
+  varian_nama: string | null;
+  photo_url: string | null;
+};
+
+export async function getOperationalReturnUnitPresentation(
+  usahaId: string,
+  units: Array<Pick<OperationalReturnUnitState, "unit_barang_id" | "barang_id" | "varian_barang_id">>,
+): Promise<Record<string, OperationalReturnUnitPresentation>> {
+  if (!units.length) return {};
+
+  const productIds = Array.from(new Set(units.map((unit) => unit.barang_id).filter(Boolean)));
+  const variantIds = Array.from(new Set(units.map((unit) => unit.varian_barang_id).filter(Boolean) as string[]));
+
+  const [productsResult, variantsResult, productMediaResult, variantMediaResult] = await Promise.all([
+    productIds.length
+      ? supabase
+          .from("barang")
+          .select("barang_id,nama")
+          .eq("usaha_id", usahaId)
+          .in("barang_id", productIds)
+      : Promise.resolve({ data: [], error: null }),
+    variantIds.length
+      ? supabase
+          .from("varian_barang")
+          .select("varian_barang_id,nama")
+          .eq("usaha_id", usahaId)
+          .in("varian_barang_id", variantIds)
+      : Promise.resolve({ data: [], error: null }),
+    productIds.length
+      ? supabase
+          .from("barang_media")
+          .select("barang_id,storage_bucket,storage_path,is_cover,urutan")
+          .eq("usaha_id", usahaId)
+          .in("barang_id", productIds)
+          .eq("status", "valid")
+          .order("is_cover", { ascending: false })
+          .order("urutan", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    variantIds.length
+      ? supabase
+          .from("varian_barang_media")
+          .select("varian_barang_id,storage_bucket,storage_path,is_cover,urutan")
+          .eq("usaha_id", usahaId)
+          .in("varian_barang_id", variantIds)
+          .eq("status", "valid")
+          .order("is_cover", { ascending: false })
+          .order("urutan", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (productsResult.error) throw productsResult.error;
+  if (variantsResult.error) throw variantsResult.error;
+  if (productMediaResult.error) throw productMediaResult.error;
+  if (variantMediaResult.error) throw variantMediaResult.error;
+
+  const productNameById = new Map(
+    ((productsResult.data ?? []) as Array<{ barang_id: string; nama: string }>)
+      .map((product) => [product.barang_id, product.nama]),
+  );
+  const variantNameById = new Map(
+    ((variantsResult.data ?? []) as Array<{ varian_barang_id: string; nama: string }>)
+      .map((variant) => [variant.varian_barang_id, variant.nama]),
+  );
+  const firstMediaUrlById = <T extends { storage_bucket: string; storage_path: string }>(
+    rows: T[],
+    key: (row: T) => string,
+  ) => {
+    const media = new Map<string, string>();
+    for (const row of rows) {
+      const id = key(row);
+      if (!media.has(id)) {
+        media.set(
+          id,
+          supabase.storage.from(row.storage_bucket).getPublicUrl(row.storage_path).data.publicUrl,
+        );
+      }
+    }
+    return media;
+  };
+  const productPhotoById = firstMediaUrlById(
+    (productMediaResult.data ?? []) as Array<{
+      barang_id: string;
+      storage_bucket: string;
+      storage_path: string;
+      is_cover: boolean;
+      urutan: number;
+    }>,
+    (row) => row.barang_id,
+  );
+  const variantPhotoById = firstMediaUrlById(
+    (variantMediaResult.data ?? []) as Array<{
+      varian_barang_id: string;
+      storage_bucket: string;
+      storage_path: string;
+      is_cover: boolean;
+      urutan: number;
+    }>,
+    (row) => row.varian_barang_id,
+  );
+
+  return Object.fromEntries(units.map((unit) => [
+    unit.unit_barang_id,
+    {
+      barang_nama: productNameById.get(unit.barang_id) ?? null,
+      varian_nama: unit.varian_barang_id ? variantNameById.get(unit.varian_barang_id) ?? null : null,
+      photo_url: (unit.varian_barang_id ? variantPhotoById.get(unit.varian_barang_id) : null)
+        ?? productPhotoById.get(unit.barang_id)
+        ?? null,
+    },
+  ]));
 }
 
 export async function processOperationalUnitReturn(

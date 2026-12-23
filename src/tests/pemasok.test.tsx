@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -99,7 +99,21 @@ describe("Pemasok & Pembelian read-side", () => {
     });
     renderWithQuery(<SupplierList />);
     expect((await screen.findAllByText("PT Outdoor Sejahtera")).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Kelola data pemasok usaha Anda/i)).toBeInTheDocument();
+    expect(screen.getByText("Data penyedia barang")).toBeInTheDocument();
+  });
+
+  test("supplier status and search filters are applied before pagination", async () => {
+    serviceMock.getPemasokContext.mockResolvedValue(context);
+    serviceMock.listSuppliers.mockResolvedValue({ suppliers: [{ ...supplier, purchase_count: 2, last_purchase_at: "2026-01-10" }], total: 1 });
+    renderWithQuery(<SupplierList />);
+    await screen.findAllByText("PT Outdoor Sejahtera");
+
+    await userEvent.click(screen.getByRole("tab", { name: "Aktif" }));
+    await waitFor(() => expect(serviceMock.listSuppliers).toHaveBeenLastCalledWith("usaha-a", "", 1, 20, "active"));
+
+    await userEvent.type(screen.getByPlaceholderText("Cari nama, telepon, atau email..."), "Outdoor");
+    await userEvent.click(screen.getByRole("button", { name: "Cari" }));
+    await waitFor(() => expect(serviceMock.listSuppliers).toHaveBeenLastCalledWith("usaha-a", "Outdoor", 1, 20, "active"));
   });
 
   test("supplier detail keeps purchase history visible for inactive-capable master", async () => {
@@ -129,8 +143,22 @@ describe("Pemasok & Pembelian read-side", () => {
     expect(screen.getByRole("group", { name: "Ringkasan pembelian" })).toBeInTheDocument();
     const kpis = within(screen.getByRole("group", { name: "Ringkasan pembelian" }));
     expect(kpis.getByText("Draf").parentElement).toHaveTextContent("3");
-    expect(kpis.getByText("Belum masuk").parentElement).toHaveTextContent("5");
-    expect(screen.getByText(/Status pembayaran dan penerimaan inventaris/i)).toBeInTheDocument();
+    expect(kpis.getByText("Unit belum masuk").parentElement).toHaveTextContent("5");
+    expect(screen.getByText("Belum ada dokumen yang cocok dengan pencarian dan status ini.")).toBeInTheDocument();
+  });
+
+  test("purchase search and status filters update query as an explicit action", async () => {
+    serviceMock.getPemasokContext.mockResolvedValue(context);
+    serviceMock.listPurchases.mockResolvedValue({ purchases: [{ ...purchase }], total: 1 });
+    serviceMock.getPurchaseOverview.mockResolvedValue({ total: 12, draft: 3, completed: 9, pendingUnits: 5 });
+    renderWithQuery(<PurchaseList />, "/pembelian");
+    await screen.findAllByText("PB-001");
+
+    await userEvent.click(screen.getByRole("tab", { name: "Draf" }));
+    await waitFor(() => expect(serviceMock.listPurchases).toHaveBeenLastCalledWith("usaha-a", expect.objectContaining({ status: "draft", page: 1 })));
+    await userEvent.type(screen.getByPlaceholderText("Cari nomor pembelian atau pemasok..."), "PB-2026");
+    await userEvent.click(screen.getByRole("button", { name: "Cari" }));
+    await waitFor(() => expect(serviceMock.listPurchases).toHaveBeenLastCalledWith("usaha-a", expect.objectContaining({ status: "draft", search: "PB-2026", page: 1 })));
   });
 
   test("purchase detail presents line facts and explains automatic receiving after completion", async () => {
@@ -162,7 +190,7 @@ describe("Pemasok & Pembelian read-side", () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByRole("heading", { level: 1, name: "PB-001" })).toBeInTheDocument();
-    expect(screen.getByText(/Setelah pembelian dibayar dan diselesaikan/i)).toBeInTheDocument();
+    expect(screen.getByText(/Selesaikan pembelian untuk mencatat pembayaran/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Item" }));
     expect((screen.getAllByText("Tenda Dome 4P")).length).toBeGreaterThan(0);
   });

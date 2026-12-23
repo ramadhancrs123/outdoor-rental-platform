@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Package } from "lucide-react";
+import { ChevronDown, Package } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { listCatalogProductCovers } from "@/features/katalog";
@@ -110,31 +110,43 @@ export function InventoryPackageAvailabilityView({
               )}
             </CardHeader>
 
-            <CardContent className="space-y-1.5 p-3 pt-1">
-              {pkg.components.map((component) => (
-                <div
-                  key={component.komponen_paket_id}
-                  className="flex items-center justify-between gap-2 rounded-lg border bg-muted/20 px-2.5 py-2"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-medium">{component.nama}</p>
-                    <p className="text-[10px] text-muted-foreground">
-                      Dibutuhkan {component.required_quantity} · Tersedia {component.ready_quantity}
+            <CardContent className="p-0">
+              <details className="group border-t border-border/60">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/30 hover:text-foreground [&::-webkit-details-marker]:hidden">
+                  <span>Isi paket · {pkg.components.length} jenis barang</span>
+                  <ChevronDown className="size-4 shrink-0 transition-transform duration-200 group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <div className="space-y-1.5 px-3 pb-3">
+                  {pkg.components.length ? pkg.components.map((component) => (
+                    <div
+                      key={component.komponen_paket_id}
+                      className="flex items-center justify-between gap-2 rounded-lg border bg-muted/20 px-2.5 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium">{component.nama}</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          Dibutuhkan {component.required_quantity} · Tersedia {component.ready_quantity}
+                        </p>
+                      </div>
+                      <span
+                        className={
+                          component.shortfall_quantity > 0
+                            ? "shrink-0 text-[10px] font-semibold text-destructive"
+                            : "shrink-0 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                        }
+                      >
+                        {component.shortfall_quantity > 0
+                          ? "Kurang " + component.shortfall_quantity
+                          : "Cukup"}
+                      </span>
+                    </div>
+                  )) : (
+                    <p className="rounded-lg bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                      Belum ada barang yang ditambahkan ke paket ini.
                     </p>
-                  </div>
-                  <span
-                    className={
-                      component.shortfall_quantity > 0
-                        ? "shrink-0 text-[10px] font-semibold text-destructive"
-                        : "shrink-0 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
-                    }
-                  >
-                    {component.shortfall_quantity > 0
-                      ? "Kurang " + component.shortfall_quantity
-                      : "Cukup"}
-                  </span>
+                  )}
                 </div>
-              ))}
+              </details>
             </CardContent>
           </Card>
         );

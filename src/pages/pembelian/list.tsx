@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Building2, ClipboardList, Plus, RefreshCw, Search, ChevronRight } from "lucide-react";
+import { Archive, Building2, CalendarCheck, ClipboardList, PackageCheck, Plus, RefreshCw, Search, ChevronRight, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 
@@ -18,7 +18,6 @@ import {
   formatProcurementDate,
   formatPurchaseMoney,
   purchaseStatusLabel,
-  purchaseStatusVariant,
 } from "@/features/pemasok";
 import { paths } from "@/routes/paths";
 
@@ -28,6 +27,7 @@ function errorMessage(error: unknown) {
 
 export function PurchaseList() {
   const [filters, setFilters] = useState<PurchaseListFilters>(DEFAULT_PURCHASE_LIST_FILTERS);
+  const [searchInput, setSearchInput] = useState(DEFAULT_PURCHASE_LIST_FILTERS.search);
   const context = useQuery({ queryKey: ["pembelian", "context"], queryFn: getPemasokContext, staleTime: 60_000 });
   const purchases = useQuery({
     queryKey: ["pembelian", "list", context.data?.usahaId, filters],
@@ -57,46 +57,64 @@ export function PurchaseList() {
   return (
     <div className="space-y-3 pb-24 lg:space-y-4 lg:pb-8">
       <header className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[22px] font-bold leading-tight tracking-tight sm:text-[25px]">Pembelian</h1>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">{context.data.usahaNama}</p>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary"><ClipboardList className="size-5" /></span>
+          <div className="min-w-0">
+            <h1 className="text-[22px] font-bold leading-tight tracking-tight sm:text-[25px]">Pembelian</h1>
+            <p className="mt-0.5 truncate text-[10px] text-muted-foreground">Pengadaan barang · {context.data.usahaNama}</p>
+          </div>
         </div>
-        <div className="flex shrink-0 gap-1.5 sm:gap-2">
-          <Button asChild variant="outline" className="h-9 rounded-xl px-2.5 text-xs sm:h-10 sm:px-3 sm:text-sm"><Link to={paths.pemasok}><Building2 className="size-4" /><span className="hidden sm:inline">Master Pemasok</span><span className="sm:hidden">Pemasok</span></Link></Button>
-          <Button asChild className="h-9 rounded-xl px-2.5 text-xs sm:h-10 sm:px-4 sm:text-sm"><Link to={paths.pembelian + "/create"}><Plus className="size-4" /><span>Buat Pembelian</span></Link></Button>
+        <div className="flex shrink-0 gap-1.5">
+          <Button asChild variant="outline" size="icon" className="size-9 rounded-xl sm:hidden" aria-label="Buka pemasok"><Link to={paths.pemasok}><Building2 className="size-4" /></Link></Button>
+          <Button asChild variant="outline" className="hidden h-9 rounded-xl px-3 text-xs sm:inline-flex"><Link to={paths.pemasok}><Building2 className="size-4" />Pemasok</Link></Button>
+          <Button asChild className="h-9 rounded-xl px-3 text-xs sm:h-10 sm:px-4 sm:text-sm"><Link to={paths.pembelian + "/create"}><Plus className="size-4" /><span>Buat Pembelian</span></Link></Button>
         </div>
       </header>
 
-      <div role="group" aria-label="Ringkasan pembelian" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div role="group" aria-label="Ringkasan pembelian" className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-4">
         {([
-          ["Total", overview.data?.total],
-          ["Draf", overview.data?.draft],
-          ["Selesai", overview.data?.completed],
-          ["Belum masuk", overview.data?.pendingUnits],
-        ] as const).map(([label, value]) => (
-          <Card key={label} className="gap-0 rounded-xl border-border/70 py-0 shadow-none">
-            <CardContent className="px-3 py-2.5">
-              <p className="truncate text-[10px] font-medium text-muted-foreground sm:text-xs">{label}</p>
-              <p className="mt-0.5 text-lg font-semibold leading-5 tabular-nums sm:text-xl">
-                {overview.isPending || overview.isError ? "—" : value ?? 0}
-              </p>
-            </CardContent>
-          </Card>
-        ))}
+          { label: "Total", value: overview.data?.total, icon: Archive, tone: "primary", note: "Semua dokumen" },
+          { label: "Draf", value: overview.data?.draft, icon: ClipboardList, tone: "amber", note: "Belum diselesaikan" },
+          { label: "Selesai", value: overview.data?.completed, icon: CalendarCheck, tone: "emerald", note: "Sudah dicatat" },
+          { label: "Unit belum masuk", value: overview.data?.pendingUnits, icon: PackageCheck, tone: "sky", note: "Perlu tindak lanjut" },
+        ] as const).map(({ label, value, icon: Icon, tone, note }) => {
+          const palette = tone === "amber" ? "bg-amber-500/10 text-amber-700 dark:text-amber-300" : tone === "emerald" ? "bg-emerald-500/10 text-emerald-700 dark:bg-primary/10 dark:text-primary" : tone === "sky" ? "bg-sky-500/10 text-sky-700 dark:text-sky-300" : "bg-primary/10 text-primary";
+          const accent = tone === "amber" ? "bg-amber-500" : tone === "emerald" ? "bg-emerald-500 dark:bg-primary" : tone === "sky" ? "bg-sky-500" : "bg-primary";
+          return (
+            <Card key={label} className="relative min-w-0 gap-0 overflow-hidden rounded-2xl border-border/70 py-0 shadow-[0_1px_3px_rgba(0,0,0,.035)]">
+              <span className={"absolute inset-x-0 top-0 h-[2px] " + accent} aria-hidden="true" />
+              <CardContent className="flex min-h-[78px] items-center gap-2.5 px-3 py-2.5 sm:min-h-[86px]">
+                <span className={"grid size-9 shrink-0 place-items-center rounded-xl " + palette}><Icon className="size-[17px]" aria-hidden="true" /></span>
+                <div className="min-w-0">
+                  <p className="truncate text-[10px] font-semibold text-muted-foreground sm:text-[11px]">{label}</p>
+                  <p className="mt-0.5 text-[21px] font-bold leading-6 tabular-nums sm:text-[23px]">{overview.isPending || overview.isError ? "—" : value ?? 0}</p>
+                  <p className="mt-0.5 truncate text-[9px] text-muted-foreground">{note}</p>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
 
       <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none">
         <CardContent className="space-y-2.5 p-3">
-          <label className="relative block" htmlFor="purchase-search">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            id="purchase-search"
-            placeholder="Cari nomor pembelian atau pemasok..."
-            value={filters.search}
-            onChange={(e) => setFilter("search", e.target.value)}
-            className="h-10 rounded-xl pl-9 text-sm"
-          />
-        </label>
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => { event.preventDefault(); setFilter("search", searchInput); }}
+          >
+            <label className="relative min-w-0 flex-1" htmlFor="purchase-search">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                id="purchase-search"
+                placeholder="Cari nomor pembelian atau pemasok..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="h-10 rounded-xl border-border/70 bg-background pl-9 pr-9 text-xs shadow-none sm:text-sm"
+              />
+              {searchInput ? <button type="button" aria-label="Hapus pencarian" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted" onClick={() => { setSearchInput(""); setFilter("search", ""); }}><X className="size-3.5" /></button> : null}
+            </label>
+            <Button type="submit" className="h-10 shrink-0 rounded-xl px-3 text-xs">Cari</Button>
+          </form>
           <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Filter status pembelian">
             {[
               ["all", "Semua"],
@@ -111,8 +129,8 @@ export function PurchaseList() {
                 aria-selected={filters.status === value}
                 onClick={() => setFilter("status", value as PurchaseListFilters["status"])}
                 className={[
-                  "h-8 shrink-0 rounded-full border px-3 text-[11px] font-semibold transition-colors",
-                  filters.status === value ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground",
+                  "h-8 shrink-0 rounded-full border px-3 text-[10px] font-semibold transition-colors sm:text-[11px]",
+                  filters.status === value ? "border-primary bg-primary text-primary-foreground" : "border-border/70 bg-background text-muted-foreground hover:text-foreground",
                 ].join(" ")}
               >
                 {label}
@@ -122,6 +140,7 @@ export function PurchaseList() {
         </CardContent>
       </Card>
 
+
       {purchases.isPending ? (
         <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-36 rounded-2xl" />)}</div>
       ) : purchases.error ? (
@@ -130,34 +149,37 @@ export function PurchaseList() {
           <AlertDescription className="space-y-3"><p>{errorMessage(purchases.error)}</p><Button variant="outline" size="sm" onClick={() => void purchases.refetch()}><RefreshCw />Coba lagi</Button></AlertDescription>
         </Alert>
       ) : purchases.data.purchases.length === 0 ? (
-        <Card className="rounded-2xl">
-          <CardContent className="flex min-h-48 flex-col items-center justify-center gap-2.5 p-4 text-center sm:min-h-56 sm:p-6">
+        <Card className="rounded-2xl border-dashed shadow-none">
+          <CardContent className="flex min-h-40 flex-col items-center justify-center gap-2.5 p-4 text-center sm:p-6">
             <div className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary"><ClipboardList className="size-7" /></div>
-            <div><h2 className="font-semibold">{filters.status === "all" ? "Belum ada pembelian" : "Tidak ada pembelian pada status ini"}</h2><p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">Status pembayaran dan penerimaan inventaris akan ditampilkan di sini.</p></div>
-            <Button asChild className="rounded-xl"><Link to={paths.pembelian + "/create"}><Plus />Buat Draft Pembelian</Link></Button>
+            <div><h2 className="font-semibold">{filters.status === "all" ? "Belum ada pembelian" : "Tidak ada pembelian pada status ini"}</h2><p className="mt-1 max-w-md text-xs leading-5 text-muted-foreground">Belum ada dokumen yang cocok dengan pencarian dan status ini.</p></div>
+            <Button asChild size="sm" className="h-9 rounded-xl"><Link to={paths.pembelian + "/create"}><Plus />Buat Pembelian</Link></Button>
           </CardContent>
         </Card>
       ) : (
         <>
-          <div className="grid gap-2.5 lg:grid-cols-2 2xl:hidden">
+          <div className="grid gap-2 md:grid-cols-2 2xl:hidden">
             {purchases.data.purchases.map((purchase) => (
               <Link key={purchase.pembelian_id} to={paths.pembelian + "/" + purchase.pembelian_id}>
-                <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-none transition-colors hover:border-primary/25">
-                  <CardContent className="space-y-2.5 p-3 sm:p-3.5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0"><h2 className="font-bold">{purchase.nomor_pembelian}</h2><p className="mt-1 text-sm text-muted-foreground">{purchase.pemasok_nama ?? "Pemasok tidak dicatat"}</p></div>
-                      <Badge variant={purchaseStatusVariant()} className="shrink-0 rounded-full bg-amber-50 text-amber-700 hover:bg-amber-50">{purchaseStatusLabel(purchase.status)}</Badge>
+                <Card className="gap-0 rounded-2xl border-border/70 py-0 shadow-[0_1px_3px_rgba(0,0,0,.035)] transition-colors hover:border-primary/25">
+                  <CardContent className="space-y-2.5 p-3">
+                    <div className="flex min-w-0 items-start justify-between gap-2">
+                      <div className="min-w-0"><h2 className="truncate text-[13px] font-bold sm:text-sm">{purchase.nomor_pembelian}</h2><p className="mt-0.5 truncate text-[11px] text-muted-foreground">{purchase.pemasok_nama ?? "Pemasok tidak dicatat"}</p></div>
+                      <Badge variant="outline" className={[
+                    "shrink-0 rounded-full px-2 py-0.5 text-[9px]",
+                    purchase.status === "completed" ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground" : purchase.status === "cancelled" ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground" : "border-amber-200 bg-amber-50 text-amber-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground",
+                  ].join(" ")}>{purchaseStatusLabel(purchase.status)}</Badge>
                     </div>
-                    <div className="border-t pt-3 text-xs text-muted-foreground">
-                      <span>{formatProcurementDate(purchase.tanggal_pembelian)}</span><span className="mx-2">•</span><span>{purchase.line_count} item</span>
+                    <div className="flex items-center gap-2 border-t border-border/60 pt-2 text-[10px] text-muted-foreground">
+                      <span>{formatProcurementDate(purchase.tanggal_pembelian)}</span><span>·</span><span>{purchase.line_count} item</span>
                     </div>
                     {(purchase.inventory_pending_units ?? 0) > 0 || (purchase.inventory_quantity_review_count ?? 0) > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
-                        {(purchase.inventory_pending_units ?? 0) > 0 ? <Badge variant="outline" className="rounded-full border-amber-300 bg-amber-50 text-amber-800">{purchase.inventory_pending_units} unit belum didaftarkan</Badge> : null}
-                        {(purchase.inventory_quantity_review_count ?? 0) > 0 ? <Badge variant="outline" className="rounded-full border-orange-300 bg-orange-50 text-orange-800">Periksa jumlah barang</Badge> : null}
+                        {(purchase.inventory_pending_units ?? 0) > 0 ? <Badge variant="outline" className="rounded-full border-amber-300/70 bg-amber-500/10 px-2 py-0.5 text-[9px] text-amber-800 dark:text-amber-300">{purchase.inventory_pending_units} unit belum masuk</Badge> : null}
+                        {(purchase.inventory_quantity_review_count ?? 0) > 0 ? <Badge variant="outline" className="rounded-full border-orange-300/70 bg-orange-500/10 px-2 py-0.5 text-[9px] text-orange-800 dark:text-orange-300">Periksa jumlah</Badge> : null}
                       </div>
                     ) : null}
-                    <div className="flex items-center justify-between"><p className="text-base font-bold">{formatPurchaseMoney(purchase.total_amount, purchase.currency_code)}</p><ChevronRight className="size-4 text-muted-foreground" /></div>
+                    <div className="flex items-center justify-between"><p className="text-[15px] font-bold tabular-nums">{formatPurchaseMoney(purchase.total_amount, purchase.currency_code)}</p><ChevronRight className="size-4 text-muted-foreground" /></div>
                   </CardContent>
                 </Card>
               </Link>
@@ -178,16 +200,19 @@ export function PurchaseList() {
                     <td className="px-5 py-4">
                       {(purchase.inventory_pending_units ?? 0) > 0 ? <Badge variant="outline" className="rounded-full border-amber-300 bg-amber-50 text-amber-800">{purchase.inventory_pending_units} belum masuk</Badge> : (purchase.inventory_quantity_review_count ?? 0) > 0 ? <Badge variant="outline" className="rounded-full border-orange-300 bg-orange-50 text-orange-800">Periksa jumlah</Badge> : <span className="text-xs text-muted-foreground">Terdaftar / tidak perlu unit</span>}
                     </td>
-                    <td className="px-5 py-4"><Badge variant={purchaseStatusVariant()} className="rounded-full bg-amber-50 text-amber-700 hover:bg-amber-50">{purchaseStatusLabel(purchase.status)}</Badge></td>
+                    <td className="px-5 py-4"><Badge variant="outline" className={purchase.status === "completed" ? "rounded-full border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground" : purchase.status === "cancelled" ? "rounded-full border-rose-200 bg-rose-50 text-rose-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground" : "rounded-full border-amber-200 bg-amber-50 text-amber-800 dark:border-border/70 dark:bg-muted/35 dark:text-foreground"}>{purchaseStatusLabel(purchase.status)}</Badge></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <div className="flex flex-col gap-2 border-t pt-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:text-sm">
-            <span className="text-muted-foreground">{purchases.data.total} pembelian · Halaman {filters.page} dari {totalPages}</span>
-            <div className="flex gap-2"><Button variant="outline" size="sm" className="h-8 rounded-lg px-3" disabled={filters.page <= 1} onClick={() => setFilter("page", filters.page - 1)}>Sebelumnya</Button><Button variant="outline" size="sm" className="h-8 rounded-lg px-3" disabled={filters.page >= totalPages} onClick={() => setFilter("page", filters.page + 1)}>Berikutnya</Button></div>
+          <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3 pr-14 text-[10px] sm:pr-0 sm:text-xs">
+            <span className="min-w-0 truncate text-muted-foreground">{purchases.data.total} pembelian · {filters.page}/{totalPages}</span>
+            <div className="flex shrink-0 gap-1.5">
+              <Button variant="outline" size="sm" className="h-8 rounded-lg px-2.5 text-[10px]" disabled={filters.page <= 1} onClick={() => setFilter("page", filters.page - 1)}>Sebelumnya</Button>
+              <Button variant="outline" size="sm" className="h-8 rounded-lg px-2.5 text-[10px]" disabled={filters.page >= totalPages} onClick={() => setFilter("page", filters.page + 1)}>Berikutnya</Button>
+            </div>
           </div>
         </>
       )}

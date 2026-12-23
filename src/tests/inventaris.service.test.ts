@@ -90,6 +90,75 @@ describe("Inventaris trusted command service", () => {
     expect(query.range).toHaveBeenCalledWith(0, 9);
   });
 
+  test("active product unit list excludes archived and sold units from operational totals", async () => {
+    const query = {
+      select: vi.fn(),
+      eq: vi.fn(),
+      not: vi.fn(),
+      is: vi.fn(),
+      in: vi.fn(),
+      or: vi.fn(),
+      order: vi.fn(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null, count: 13 }),
+    };
+    for (const method of ["select", "eq", "not", "is", "in", "or", "order"] as const) {
+      query[method].mockReturnValue(query);
+    }
+    fromMock.mockReturnValue(query);
+
+    await expect(listInventoryUnits("usaha-1", {
+      search: "",
+      status: "all",
+      barangId: "sleeping-bag",
+      varianBarangId: "all",
+      locationId: "all",
+      availabilityContext: "all",
+      sort: "updated_desc",
+      page: 1,
+      pageSize: 6,
+    }, { excludeUnitStatuses: ["inactive", "sold"] })).resolves.toMatchObject({ units: [], total: 13 });
+
+    expect(query.not).toHaveBeenCalledWith("status", "in", "(inactive,sold)");
+    expect(query.eq).toHaveBeenCalledWith("barang_id", "sleeping-bag");
+    expect(query.range).toHaveBeenCalledWith(0, 5);
+  });
+
+  test("unit list filters by parent barang status through an inner relation", async () => {
+    const query = {
+      select: vi.fn(),
+      eq: vi.fn(),
+      in: vi.fn(),
+      is: vi.fn(),
+      or: vi.fn(),
+      order: vi.fn(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
+    };
+    for (const method of ["select", "eq", "in", "is", "or", "order"] as const) {
+      query[method].mockReturnValue(query);
+    }
+    fromMock.mockReturnValue(query);
+
+    await expect(listInventoryUnits("usaha-1", {
+      search: "",
+      status: "all",
+      barangId: "all",
+      varianBarangId: "all",
+      locationId: "all",
+      availabilityContext: "all",
+      sort: "updated_desc",
+      page: 1,
+      pageSize: 20,
+    }, { barangStatus: "active" })).resolves.toMatchObject({ units: [], total: 0 });
+
+    expect(query.select).toHaveBeenCalledWith(
+      expect.stringContaining("barang:barang!unit_barang_tenant_fk!inner("),
+      { count: "exact" },
+    );
+    expect(query.eq).toHaveBeenCalledWith("usaha_id", "usaha-1");
+    expect(query.eq).toHaveBeenCalledWith("barang.status", "active");
+    expect(query.range).toHaveBeenCalledWith(0, 19);
+  });
+
   test("location read refreshes an invalid auth session once after permission failure", async () => {
     const orderMock = vi.fn()
       .mockResolvedValueOnce({

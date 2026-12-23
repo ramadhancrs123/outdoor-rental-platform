@@ -9,6 +9,8 @@ const fixtures = vi.hoisted(() => ({
   covers: [] as unknown[],
   from: vi.fn(),
   mediaQuery: null as Record<string, unknown> | null,
+  productQuery: null as Record<string, unknown> | null,
+  packageQuery: null as Record<string, unknown> | null,
   getPublicUrl: vi.fn(),
 }));
 
@@ -62,6 +64,8 @@ describe("rental catalogue listing projection", () => {
       data: { publicUrl: "https://cdn.example.test/" + path },
     }));
     fixtures.mediaQuery = null;
+    fixtures.productQuery = null;
+    fixtures.packageQuery = null;
     fixtures.products = [
       {
         barang_id: "product-base-rental",
@@ -155,9 +159,19 @@ describe("rental catalogue listing projection", () => {
     fixtures.from.mockReset();
     fixtures.from.mockImplementation((table: string) => {
       const query = makeQuery(table);
+      if (table === "barang") fixtures.productQuery = query;
+      if (table === "paket_sewa") fixtures.packageQuery = query;
       if (table === "barang_media") fixtures.mediaQuery = query;
       return query;
     });
+  });
+
+
+  test("walk-in package catalog can request active packages only without changing admin defaults", async () => {
+    const { listCatalogPackages } = await import("@/features/katalog/service");
+    await expect(listCatalogPackages("usaha-1", { status: "active" })).resolves.toEqual([]);
+    expect(fixtures.packageQuery?.eq).toHaveBeenCalledWith("usaha_id", "usaha-1");
+    expect(fixtures.packageQuery?.eq).toHaveBeenCalledWith("status", "active");
   });
 
   test("loads product covers from valid media records", async () => {
@@ -180,7 +194,7 @@ describe("rental catalogue listing projection", () => {
     const result = await listCatalogProducts("usaha-1", {
       search: "",
       categoryId: "all",
-      status: "all",
+      status: "active",
       visibility: "all",
       sort: "name_asc",
       page: 1,
@@ -209,6 +223,7 @@ describe("rental catalogue listing projection", () => {
       active_tariff: null,
     });
     expect(fixtures.from).toHaveBeenCalledWith("barang");
+    expect(fixtures.productQuery?.eq).toHaveBeenCalledWith("status", "active");
     expect(fixtures.from).toHaveBeenCalledWith("varian_barang");
     expect(fixtures.from).toHaveBeenCalledWith("tarif_sewa");
   });
