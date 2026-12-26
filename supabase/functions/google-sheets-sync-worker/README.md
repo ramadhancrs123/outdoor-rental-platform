@@ -11,7 +11,7 @@ Sheets are never written back to Supabase.
 - Runtime: Supabase Edge Functions / Deno
 - Imports: `@supabase/supabase-js@2.118.0`, `jose@6.3.1`
 - OAuth scope: `https://www.googleapis.com/auth/spreadsheets`
-- Schedule: `pg_cron` every minute; incremental batches of up to 50 deliveries.
+- Schedule: existing `pg_cron` every 15 minutes; incremental batches of up to 50 deliveries. This change does not alter the schedule or add cron jobs.
 - Durable queue: `app_private.spreadsheet_sync_queue`
 - Tenant: `usaha.slug = 'akasha-outdoor'`
 - Workbook timezone: `Asia/Jakarta`
@@ -20,21 +20,27 @@ Sheets are never written back to Supabase.
 
 The worker exports only these whitelisted datasets:
 
-| Dataset         | Source                                  | Rows in first sync | Export policy                                                                            |
-| --------------- | --------------------------------------- | -----------------: | ---------------------------------------------------------------------------------------- |
-| RENTALS         | `penyewaan` + `v_admin_rental_detail`   |                  5 | Schedule, status, totals and fulfilment counts; no renter name or phone                  |
-| RENTAL_DETAILS  | `detail_penyewaan`                      |                 11 | Item IDs, quantities, tariff and duration snapshots                                      |
-| PAYMENTS        | `pembayaran` + `v_admin_payment_detail` |                  1 | Payment amount, type, method and related transaction IDs                                 |
-| FINANCE_LEDGER  | `transaksi_keuangan`                    |                  5 | Recorded amount, direction, date and source references                                   |
-| INVENTORY_UNITS | `unit_barang` + `v_admin_unit_detail`   |                168 | Unit code, item/variant, status and rental assignment; no serial number or internal note |
-| STOCK_SNAPSHOT  | `stok_barang` + catalog labels          |                  5 | Quantity and item/variant labels; no acquisition cost                                    |
-| STOCK_MOVEMENTS | `pergerakan_stok`                       |                  7 | Quantity delta and source references                                                     |
+| Dataset                  | Source                                             | Live rows (26 Dec 2026) | Export policy |
+| ------------------------ | -------------------------------------------------- | ---------------------: | ------------- |
+| RENTALS                  | `penyewaan` + `v_admin_rental_detail`              |                      5 | Schedule, status, totals and fulfilment counts; no renter name or phone |
+| RENTAL_DETAILS           | `detail_penyewaan`                                 |                     11 | Item IDs, quantities, tariff and duration snapshots |
+| PAYMENTS                 | `pembayaran` + `v_admin_payment_detail`            |                      1 | Rental payment amount, type, method and related transaction IDs |
+| RETAIL_PAYMENTS          | `penjualan_pembayaran` + `penjualan`               |                      3 | Retail payment amount, type, method, status and sale number |
+| FINANCE_LEDGER           | `transaksi_keuangan`                               |                      9 | Recorded amount, direction, date, status and source references |
+| FINANCE_ACCOUNTS         | `akun_keuangan` + opening balance and movements   |                      3 | Account name, role, currency, opening amount, incoming, outgoing and current ledger balance |
+| FINANCE_ACCOUNT_MOVEMENTS| `pergerakan_akun_keuangan` + transaction/account references |             11 | Per-account movements and transfer counterparty; no free-form internal notes |
+| INVENTORY_UNITS          | `unit_barang` + `v_admin_unit_detail`              |                    317 | Unit code, item/variant, status and rental assignment; no serial number or internal note |
+| STOCK_SNAPSHOT           | `stok_barang` + item/variant labels                |                      5 | Quantity, item status and inventory mode; no acquisition cost |
+| STOCK_MOVEMENTS          | `pergerakan_stok`                                  |                     10 | Quantity delta and source references |
+| SMART_BOOKINGS           | Private Smart Booking read model                    |                      5 | Reservation workflow, customer and booking details; no personal access codes |
 
-The first sync delivered 202 records. Current live row counts are obtained from
-the source tables, not inferred from append-only history. The worker does not
-export renter phone numbers, personal access codes, service-role credentials,
-secret keys, unit serial numbers, free-form internal notes, or internal
-acquisition cost.
+The live status snapshot reports 380 rows across the 11 datasets on 26 December
+2026. Counts are read from current source tables, not inferred from append-only
+delivery history. The RENTALS dataset does not export renter names or phone
+numbers; the separately authorized SMART_BOOKINGS reservation report includes
+the customer name and phone needed for reservation operations. The worker never
+exports personal access codes, service-role credentials, secret keys, unit
+serial numbers, free-form internal notes, or internal acquisition cost.
 
 ## Delivery guarantees
 

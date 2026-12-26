@@ -31,9 +31,12 @@ const DATASET_WIDTH: Record<string, number> = {
   RENTALS: 19,
   RENTAL_DETAILS: 16,
   PAYMENTS: 13,
+  RETAIL_PAYMENTS: 12,
   FINANCE_LEDGER: 11,
+  FINANCE_ACCOUNTS: 13,
+  FINANCE_ACCOUNT_MOVEMENTS: 15,
   INVENTORY_UNITS: 16,
-  STOCK_SNAPSHOT: 7,
+  STOCK_SNAPSHOT: 9,
   STOCK_MOVEMENTS: 10,
   SMART_BOOKINGS: 20,
 };
@@ -375,6 +378,247 @@ async function loadProjections(
           ],
         });
       }
+    } else if (dataset === "RETAIL_PAYMENTS") {
+      const rows = await fetchRows(
+        supabase,
+        "penjualan_pembayaran",
+        "penjualan_pembayaran_id,nomor_pembayaran,status,amount,currency_code,metode,jenis,dibayar_at,penjualan_id,transaksi_keuangan_id,updated_at",
+        "penjualan_pembayaran_id",
+        tenantId,
+        ids,
+      );
+      const saleIds = [
+        ...new Set(
+          [...rows.values()].map((row) => String(row.penjualan_id ?? ""))
+            .filter(Boolean),
+        ),
+      ];
+      const sales = await fetchRows(
+        supabase,
+        "penjualan",
+        "penjualan_id,nomor_penjualan",
+        "penjualan_id",
+        tenantId,
+        saleIds,
+      );
+      for (const id of ids) {
+        const row = rows.get(id);
+        if (!row) continue;
+        result.set(groupKey + ":" + id, {
+          values: [
+            textOrBlank(row.penjualan_pembayaran_id),
+            textOrBlank(row.nomor_pembayaran),
+            textOrBlank(row.status),
+            numberOrBlank(row.amount),
+            textOrBlank(row.currency_code),
+            textOrBlank(row.metode),
+            textOrBlank(row.jenis),
+            textOrBlank(row.dibayar_at),
+            textOrBlank(row.penjualan_id),
+            textOrBlank(
+              sales.get(String(row.penjualan_id ?? ""))?.nomor_penjualan,
+            ),
+            textOrBlank(row.transaksi_keuangan_id),
+            textOrBlank(row.updated_at),
+          ],
+        });
+      }
+    } else if (dataset === "FINANCE_ACCOUNTS") {
+      const accountRows = await fetchRows(
+        supabase,
+        "akun_keuangan",
+        "akun_keuangan_id,kode_akun,nama_akun,jenis_akun,mata_uang,status,fungsi_akun,updated_at",
+        "akun_keuangan_id",
+        tenantId,
+        ids,
+      );
+      const [openingResult, movementResult] = await Promise.all([
+        supabase.from("saldo_awal_akun_keuangan")
+          .select("akun_keuangan_id,nominal,tanggal_saldo_awal")
+          .eq("usaha_id", tenantId)
+          .in("akun_keuangan_id", ids),
+        supabase.from("pergerakan_akun_keuangan")
+          .select("akun_keuangan_id,arah,amount,status")
+          .eq("usaha_id", tenantId)
+          .in("akun_keuangan_id", ids),
+      ]);
+      if (openingResult.error) {
+        throw new Error(
+          "finance_opening_balance_query_failed: " +
+            openingResult.error.message,
+        );
+      }
+      if (movementResult.error) {
+        throw new Error(
+          "finance_account_movement_summary_query_failed: " +
+            movementResult.error.message,
+        );
+      }
+      const openingsByAccount = new Map<string, Json>();
+      for (const opening of openingResult.data ?? []) {
+        const key = String(opening.akun_keuangan_id);
+        const previous = openingsByAccount.get(key);
+        if (
+          !previous ||
+          Number(opening.nominal ?? 0) > Number(previous.nominal ?? 0)
+        ) {
+          openingsByAccount.set(key, opening);
+        }
+      }
+      const totalsByAccount = new Map<
+        string,
+        { incoming: number; outgoing: number }
+      >();
+      for (const movement of movementResult.data ?? []) {
+        if (movement.status !== "recorded") continue;
+        const key = String(movement.akun_keuangan_id);
+        const totals = totalsByAccount.get(key) ?? {
+          incoming: 0,
+          outgoing: 0,
+        };
+        const amount = Number(movement.amount ?? 0);
+        if (movement.arah === "masuk") totals.incoming += amount;
+        if (movement.arah === "keluar") totals.outgoing += amount;
+        totalsByAccount.set(key, totals);
+      }
+      for (const id of ids) {
+        const account = accountRows.get(id);
+        if (!account) continue;
+        const opening = openingsByAccount.get(id);
+        const totals = totalsByAccount.get(id) ?? {
+          incoming: 0,
+          outgoing: 0,
+        };
+        const openingBalance = Number(opening?.nominal ?? 0);
+        const incoming = Math.round(totals.incoming * 100) / 100;
+        const outgoing = Math.round(totals.outgoing * 100) / 100;
+        result.set(groupKey + ":" + id, {
+          values: [
+            textOrBlank(account.akun_keuangan_id),
+            textOrBlank(account.kode_akun),
+            textOrBlank(account.nama_akun),
+            textOrBlank(account.jenis_akun),
+            textOrBlank(account.mata_uang),
+            textOrBlank(account.status),
+            textOrBlank(account.fungsi_akun),
+            numberOrBlank(openingBalance),
+            numberOrBlank(incoming),
+            numberOrBlank(outgoing),
+            numberOrBlank(
+              Math.round((openingBalance + incoming - outgoing) * 100) / 100,
+            ),
+            textOrBlank(opening?.tanggal_saldo_awal),
+            textOrBlank(account.updated_at),
+          ],
+        });
+      }
+    } else if (dataset === "FINANCE_ACCOUNT_MOVEMENTS") {
+      const rows = await fetchRows(
+        supabase,
+        "pergerakan_akun_keuangan",
+        "pergerakan_akun_keuangan_id,transaksi_keuangan_id,akun_keuangan_id,arah,amount,mata_uang,terjadi_at,sumber_type,sumber_id,status,updated_at",
+        "pergerakan_akun_keuangan_id",
+        tenantId,
+        ids,
+      );
+      const transactionIds = [
+        ...new Set(
+          [...rows.values()].map((row) =>
+            String(row.transaksi_keuangan_id ?? "")
+          ).filter(Boolean),
+        ),
+      ];
+      const accountIds = [
+        ...new Set(
+          [...rows.values()].flatMap((row) => [
+            String(row.akun_keuangan_id ?? ""),
+          ]).filter(Boolean),
+        ),
+      ];
+      const transferIds = [
+        ...new Set(
+          [...rows.values()].filter((row) =>
+            ["transfer_akun", "stakeholder_cash_segregation"].includes(
+              String(row.sumber_type ?? ""),
+            )
+          ).map((row) => String(row.sumber_id ?? "")).filter(Boolean),
+        ),
+      ];
+      const [transactions, transfers] = await Promise.all([
+        fetchRows(
+          supabase,
+          "transaksi_keuangan",
+          "transaksi_keuangan_id,nomor_transaksi,jenis",
+          "transaksi_keuangan_id",
+          tenantId,
+          transactionIds,
+        ),
+        fetchRows(
+          supabase,
+          "transfer_akun_keuangan",
+          "transfer_akun_keuangan_id,dari_akun_keuangan_id,ke_akun_keuangan_id",
+          "transfer_akun_keuangan_id",
+          tenantId,
+          transferIds,
+        ),
+      ]);
+      const relatedAccountIds = [
+        ...new Set([
+          ...accountIds,
+          ...[...transfers.values()].flatMap((transfer) => [
+            String(transfer.dari_akun_keuangan_id ?? ""),
+            String(transfer.ke_akun_keuangan_id ?? ""),
+          ]),
+        ].filter(Boolean)),
+      ];
+      const accounts = await fetchRows(
+        supabase,
+        "akun_keuangan",
+        "akun_keuangan_id,nama_akun",
+        "akun_keuangan_id",
+        tenantId,
+        relatedAccountIds,
+      );
+      for (const id of ids) {
+        const row = rows.get(id);
+        if (!row) continue;
+        const accountId = String(row.akun_keuangan_id ?? "");
+        const account = accounts.get(accountId);
+        const transfer = transfers.get(String(row.sumber_id ?? ""));
+        const sourceAccountId = String(
+          transfer?.dari_akun_keuangan_id ?? "",
+        );
+        const targetAccountId = String(
+          transfer?.ke_akun_keuangan_id ?? "",
+        );
+        const counterpartyId = sourceAccountId === accountId
+          ? targetAccountId
+          : targetAccountId === accountId
+          ? sourceAccountId
+          : "";
+        const transaction = transactions.get(
+          String(row.transaksi_keuangan_id ?? ""),
+        );
+        result.set(groupKey + ":" + id, {
+          values: [
+            textOrBlank(row.pergerakan_akun_keuangan_id),
+            textOrBlank(row.transaksi_keuangan_id),
+            textOrBlank(transaction?.nomor_transaksi),
+            textOrBlank(accountId),
+            textOrBlank(account?.nama_akun),
+            textOrBlank(row.arah),
+            numberOrBlank(row.amount),
+            textOrBlank(row.mata_uang),
+            textOrBlank(row.terjadi_at),
+            textOrBlank(row.sumber_type),
+            textOrBlank(transaction?.jenis),
+            textOrBlank(row.status),
+            textOrBlank(counterpartyId),
+            textOrBlank(accounts.get(counterpartyId)?.nama_akun),
+            textOrBlank(row.updated_at),
+          ],
+        });
+      }
     } else if (dataset === "INVENTORY_UNITS") {
       const [view, base] = await Promise.all([
         fetchRows(
@@ -441,7 +685,9 @@ async function loadProjections(
       ];
       const [items, variants] = await Promise.all([
         itemIds.length
-          ? supabase.from("barang").select("barang_id,nama").eq(
+          ? supabase.from("barang").select(
+            "barang_id,nama,status,inventory_mode",
+          ).eq(
             "usaha_id",
             tenantId,
           ).in("barang_id", itemIds)
@@ -462,7 +708,7 @@ async function loadProjections(
         );
       }
       const itemNames = new Map(
-        (items.data ?? []).map((r: Json) => [String(r.barang_id), r.nama]),
+        (items.data ?? []).map((r: Json) => [String(r.barang_id), r]),
       );
       const variantNames = new Map(
         (variants.data ?? []).map((
@@ -476,11 +722,15 @@ async function loadProjections(
           values: [
             textOrBlank(r.stok_barang_id),
             textOrBlank(r.barang_id),
-            textOrBlank(itemNames.get(String(r.barang_id))),
+            textOrBlank(itemNames.get(String(r.barang_id))?.nama),
             textOrBlank(r.varian_barang_id),
             textOrBlank(variantNames.get(String(r.varian_barang_id ?? ""))),
             numberOrBlank(r.jumlah),
             textOrBlank(r.updated_at),
+            textOrBlank(itemNames.get(String(r.barang_id))?.status),
+            textOrBlank(
+              itemNames.get(String(r.barang_id))?.inventory_mode,
+            ),
           ],
         });
       }
@@ -737,7 +987,10 @@ async function updateStatusSheet(
     "RENTALS",
     "RENTAL_DETAILS",
     "PAYMENTS",
+    "RETAIL_PAYMENTS",
     "FINANCE_LEDGER",
+    "FINANCE_ACCOUNTS",
+    "FINANCE_ACCOUNT_MOVEMENTS",
     "INVENTORY_UNITS",
     "STOCK_SNAPSHOT",
     "STOCK_MOVEMENTS",
@@ -762,7 +1015,7 @@ async function updateStatusSheet(
     await googleRequest(
       accessToken,
       spreadsheetId,
-      "/values/" + encodeURIComponent("'SYNC_STATUS'!D5:F12") +
+      "/values/" + encodeURIComponent("'SYNC_STATUS'!D5:F15") +
         "?valueInputOption=RAW",
       {
         method: "PUT",
