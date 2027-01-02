@@ -687,6 +687,15 @@ export async function listAssignableUnits(
   if (detailError) throw detailError;
   if (!detail) throw new Error("Detail rental tidak ditemukan dalam Usaha aktif.");
 
+  const { data: currentRental, error: rentalError } = await supabase
+    .from("penyewaan")
+    .select("jadwal_mulai,jadwal_kembali")
+    .eq("usaha_id", usahaId)
+    .eq("penyewaan_id", detail.penyewaan_id as string)
+    .maybeSingle();
+  if (rentalError) throw rentalError;
+  if (!currentRental) throw new Error("Penyewaan tidak ditemukan dalam Usaha aktif.");
+
   let barangId: string | null = detail.barang_id as string | null;
   let varianId: string | null = detail.varian_barang_id as string | null;
 
@@ -705,11 +714,22 @@ export async function listAssignableUnits(
     varianId = component.varian_barang_id as string | null;
   }
 
+  if (varianId && !barangId) {
+    const { data: variant, error: variantError } = await supabase
+      .from("varian_barang")
+      .select("barang_id")
+      .eq("usaha_id", usahaId)
+      .eq("varian_barang_id", varianId)
+      .maybeSingle();
+    if (variantError) throw variantError;
+    barangId = (variant?.barang_id as string | null) ?? null;
+  }
+
   let query = supabase
     .from("unit_barang")
     .select("unit_barang_id,kode_unit,serial_number,status,barang_id,varian_barang_id")
     .eq("usaha_id", usahaId)
-    .eq("status", "ready")
+    .in("status", ["ready", "booking"])
     .order("kode_unit", { ascending: true })
     .limit(100);
 
@@ -724,6 +744,26 @@ export async function listAssignableUnits(
   const { data, error } = await query;
   if (error) throw error;
 
+  const { data: candidateRows, error: candidateError } = await supabase.rpc("find_inventory_unit_candidates", {
+    p_usaha_id: usahaId,
+    p_barang_id: barangId,
+    p_varian_barang_id: varianId,
+    p_start_at: currentRental.jadwal_mulai as string,
+    p_end_at: currentRental.jadwal_kembali as string,
+    p_preferred_unit_id: null,
+    p_exclude_penyewaan_id: detail.penyewaan_id as string,
+    p_limit: 100,
+  });
+  if (candidateError) throw candidateError;
+
+  const allowedCandidateIds = new Set(
+    ((candidateRows ?? []) as Array<{ unit_barang_id: string; status: string; eligibility: boolean; conflict: boolean }>)
+      .filter((candidate) => candidate.eligibility === true && candidate.conflict !== true
+        && (candidate.status === "ready" || candidate.status === "booking"))
+      .map((candidate) => candidate.unit_barang_id),
+  );
+  const availableRows = (data ?? []).filter((row) => allowedCandidateIds.has(row.unit_barang_id as string));
+
   const rentalDetailIdsResult = await supabase
     .from("detail_penyewaan")
     .select("detail_penyewaan_id")
@@ -733,16 +773,7 @@ export async function listAssignableUnits(
 
   const rentalDetailIds = (rentalDetailIdsResult.data ?? []).map((row) => row.detail_penyewaan_id as string);
 
-  const { data: currentRental, error: rentalError } = await supabase
-    .from("penyewaan")
-    .select("jadwal_mulai,jadwal_kembali")
-    .eq("usaha_id", usahaId)
-    .eq("penyewaan_id", detail.penyewaan_id as string)
-    .maybeSingle();
-  if (rentalError) throw rentalError;
-  if (!currentRental) throw new Error("Penyewaan tidak ditemukan dalam Usaha aktif.");
-
-  const candidateIds = (data ?? []).map((row) => row.unit_barang_id as string);
+  const candidateIds = availableRows.map((row) => row.unit_barang_id as string);
   const { data: assignmentRows, error: assignmentError } = candidateIds.length
     ? await supabase
       .from("penetapan_unit")
@@ -805,7 +836,7 @@ export async function listAssignableUnits(
     },
   );
 
-  return (data ?? [])
+  return availableRows
     .filter((row) => !blockedUnitIds.has(row.unit_barang_id as string))
     .map((row): AssignableRentalUnit => ({
       unit_barang_id: row.unit_barang_id as string,

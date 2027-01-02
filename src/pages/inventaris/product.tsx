@@ -435,11 +435,12 @@ export function InventoryProductShow() {
             </div>
 
             {productIsActive ? (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-2">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-2">
                 {[
                   { label: "Total Unit Aktif", value: summary.total_unit, Icon: PackageOpen, bg: "bg-muted/30" },
                   { label: "Siap disewakan", value: summary.ready_unit, Icon: CheckCircle2, bg: "bg-emerald-50/55 dark:bg-emerald-950/15" },
                   { label: "Disewa", value: summary.rented_unit, Icon: CalendarClock, bg: "bg-sky-50/55 dark:bg-sky-950/15" },
+                  { label: "Booking", value: summary.booking_unit, Icon: CalendarClock, bg: "bg-orange-50/65 dark:bg-orange-950/20" },
                   { label: "Perhatian", value: summary.attention_unit, Icon: CircleAlert, bg: "bg-amber-50/55 dark:bg-amber-950/15" },
                 ].map(({ label, value, Icon, bg }) => {
                   const IconComponent = Icon as LucideIcon;

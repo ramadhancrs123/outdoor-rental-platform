@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCircle2,
   ChevronDown,
   CreditCard,
   Filter,
@@ -23,12 +24,12 @@ import {
   Users,
   WalletCards,
 } from "lucide-react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -223,7 +224,6 @@ function matchesCatalogTerm(term: string, name: string, categoryName: string, sl
 
 export function RentalWalkIn() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
   const renterIdFromQuery = searchParams.get("renter_id");
   const reservationIdFromQuery = searchParams.get("reservasi_id");
   const smartBookingIdFromQuery = searchParams.get("smart_booking_id");
@@ -301,6 +301,7 @@ export function RentalWalkIn() {
   const [smartBookingPrefillError, setSmartBookingPrefillError] = useState("");
   const [smartBookingPrefillAttempt, setSmartBookingPrefillAttempt] = useState(0);
   const smartBookingPrefillStartedRef = useRef(false);
+  const smartBookingPaymentPrefilledRef = useRef<string | null>(null);
   const directAfterCreateRef = useRef(false);
   const [operationalFeedback, setOperationalFeedback] = useState<string>("");
   const [unitExceptionOpen, setUnitExceptionOpen] = useState(false);
@@ -310,7 +311,23 @@ export function RentalWalkIn() {
   const paymentMethod: RecordPaymentInput["metode"] = "cash";
   const [paymentAccountId, setPaymentAccountId] = useState("");
   const [paymentCommandKey, setPaymentCommandKey] = useState<string | null>(null);
+  const paymentCommandKeyRef = useRef<string | null>(null);
   const [paymentState, setPaymentState] = useState<CommandState>("idle");
+  const [paymentFeedback, setPaymentFeedback] = useState<string | null>(null);
+  const [successDialogOpen, setSuccessDialogOpen] = useState(false);
+  const [successSummary, setSuccessSummary] = useState<{
+    penyewaanId: string | null;
+    rentalNumber: string | null;
+    rentalStatus: "Aktif";
+    renterName: string;
+    startAt: string | null;
+    endAt: string | null;
+    rentalTotal: number;
+    checkoutTotal: number;
+    discountAmount: number;
+    paidAmount: number;
+    paymentLabel: string;
+  } | null>(null);
 
   const [qrOpen, setQrOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
@@ -488,13 +505,18 @@ export function RentalWalkIn() {
         if (booking.change_requests.some((request) => request.status === "pending")) {
           throw new Error("Selesaikan atau tolak seluruh permintaan perubahan customer sebelum checkout.");
         }
+        if (Number(booking.dp_amount ?? 0) > 0 && smartBookingPaymentPrefilledRef.current !== booking.smart_booking_id) {
+          smartBookingPaymentPrefilledRef.current = booking.smart_booking_id;
+          setPaymentMode("dp");
+          setPaymentAmount(Number(booking.dp_amount));
+        }
 
         const nextStart = booking.requested_pickup_at
           ? formatDateTimeLocalInTimezone(new Date(booking.requested_pickup_at), context.data.timezone)
-          : "";
+          : booking.requested_pickup_date ? booking.requested_pickup_date + "T08:00" : "";
         const nextEnd = booking.requested_return_at
           ? formatDateTimeLocalInTimezone(new Date(booking.requested_return_at), context.data.timezone)
-          : "";
+          : booking.requested_return_date ? booking.requested_return_date + "T08:00" : "";
         if (booking.renter_id) setSelectedRenterId(booking.renter_id);
         setStartAt(nextStart);
         setEndAt(nextEnd);
@@ -545,7 +567,7 @@ export function RentalWalkIn() {
 
           const quantity = Number(line.quantity);
           if (!Number.isFinite(quantity) || quantity < 1 || quantity > 20) {
-            throw new Error("Jumlah item rental pada snapshot booking tidak valid.");
+            throw new Error("Jumlah barang pada reservasi tidak valid.");
           }
 
           if (line.paket_sewa_id) {
@@ -648,7 +670,7 @@ export function RentalWalkIn() {
         setSaleCart(nextSaleCart);
         setSmartBookingPrefillState("ready");
       } catch (error) {
-        setSmartBookingPrefillError(error instanceof Error ? error.message : "Snapshot booking gagal dipersiapkan.");
+        setSmartBookingPrefillError(error instanceof Error ? error.message : "Data reservasi tidak dapat dimuat.");
         setSmartBookingPrefillState("error");
       }
     })();
@@ -686,7 +708,7 @@ export function RentalWalkIn() {
   const accounts = useQuery<FinanceAccount[]>({
     queryKey: ["keuangan", "accounts", context.data?.usahaId],
     queryFn: () => listFinanceAccounts(context.data!.usahaId),
-    enabled: Boolean(context.data?.usahaId && (rentalId || Object.keys(saleCart).length > 0)),
+    enabled: Boolean(context.data?.usahaId && (rentalId || Object.keys(saleCart).length > 0 || paymentMode !== "unpaid")),
     staleTime: 30_000,
   });
 
@@ -983,6 +1005,7 @@ export function RentalWalkIn() {
   const walkInEffectiveRentalDiscount = walkInManualAmountValue + walkInLoyaltyRentalAmount;
   const walkInDiscountedRentalTotal = Math.max(0, totalRental - walkInEffectiveRentalDiscount);
   const checkoutTotal = Math.max(0, walkInDiscountedRentalTotal + saleSubtotal - walkInLoyaltySaleAmount);
+  const draftRentalPaymentTotal = isReservationFlow ? discountedRentalTotal : walkInDiscountedRentalTotal;
   const manualDraftAmountValue = Number(manualDiscountDraftAmount);
   const manualDraftExceedsPercentCap = checkoutDiscountPolicy.data?.max_discount_percent != null &&
     totalRental > 0 && manualDraftAmountValue / totalRental * 100 > Number(checkoutDiscountPolicy.data.max_discount_percent);
@@ -1126,6 +1149,7 @@ export function RentalWalkIn() {
     (sum, payment) => sum + Number(payment.amount ?? 0),
     0,
   ) ?? 0;
+  const bookingDpAmount = isSmartBookingFlow ? Number(smartBookingPrefill.data?.dp_amount ?? 0) : 0;
   const operationalTotal = Number(operationalWorkspace.data?.rental.total_amount ?? 0);
   const paymentRemaining = Math.max(0, operationalTotal - paymentRecorded);
   const currentPaymentStatus = paymentStatus(paymentRecorded, operationalTotal);
@@ -1166,34 +1190,6 @@ export function RentalWalkIn() {
     }
   }, [operationalWorkspace.data, rentalId]);
 
-  const runActivation = async (targetRentalId: string) => {
-    if (!context.data) throw new Error("Konteks Usaha belum tersedia.");
-    const { activateRentalOperational } = await import("@/features/penyewaan");
-    return activateRentalOperational(context.data.usahaId, targetRentalId, {
-      idempotencyKey: "activate-rental-workspace-" + targetRentalId,
-      requestId: createClientId(),
-      catatan: "Serah-terima dari Rental Workspace.",
-    });
-  };
-
-  const activateImmediatelyAfterCreate = async (targetRentalId: string) => {
-    directAfterCreateRef.current = false;
-    setRentalCommandState("processing");
-    try {
-      await runActivation(targetRentalId);
-      setRentalCommandState("idle");
-      setOperationalFeedback("Penyewaan langsung aktif. Unit ditetapkan melalui orchestration server dan serah-terima tercatat.");
-      await queryClient.invalidateQueries({ queryKey: ["penyewaan"] });
-      await queryClient.invalidateQueries({ queryKey: ["penyewaan", "operational-workspace", context.data?.usahaId, targetRentalId] });
-    } catch (error) {
-      setRentalCommandState("error");
-      setOperationalFeedback(
-        isUnknownOutcome(error)
-          ? "Status sewa langsung belum dapat dipastikan. Muat ulang workspace untuk memverifikasi state server sebelum mencoba lagi."
-          : commandMessage(error, "Sewa langsung gagal diselesaikan."),
-      );
-    }
-  };
 
   const createRenterMutation = useMutation({
     mutationFn: () =>
@@ -1217,6 +1213,110 @@ export function RentalWalkIn() {
       ? "create-rental-from-reservation-" + reservationIdFromQuery + "-" + rentalCommandKey
       : rentalCommandKey;
 
+  const persistInitialRentalPayment = async (targetRentalId: string, saleAmountPaid = 0) => {
+    if (!context.data) return { ok: false, amount: 0 };
+    if (paymentMode === "unpaid") return { ok: true, amount: 0 };
+
+    const checkoutPaymentAmount = Number(paymentAmount);
+    const salePaymentAmount = Math.max(0, Number(saleAmountPaid) || 0);
+    const rentalPaymentAmount = Math.max(0, checkoutPaymentAmount - salePaymentAmount);
+
+    if (!paymentAccountId) {
+      setPaymentState("error");
+      setPaymentFeedback("Pilih akun penerima pembayaran.");
+      return { ok: false, amount: 0 };
+    }
+    if (
+      !Number.isFinite(checkoutPaymentAmount) ||
+      checkoutPaymentAmount <= 0 ||
+      checkoutPaymentAmount > checkoutTotal ||
+      checkoutPaymentAmount < salePaymentAmount ||
+      rentalPaymentAmount > draftRentalPaymentTotal ||
+      (paymentMode === "paid" && checkoutPaymentAmount !== checkoutTotal)
+    ) {
+      setPaymentState("error");
+      setPaymentFeedback(
+        paymentMode === "paid"
+          ? "Nominal Lunas harus sama dengan total checkout."
+          : "Nominal pembayaran harus sesuai total checkout dan pembelian yang diproses.",
+      );
+      return { ok: false, amount: 0 };
+    }
+
+    // The mixed-checkout command already posts its sale amount. Record only
+    // the remaining part against the rental, so total Finance matches the
+    // single amount selected by the admin in this Walk-in form.
+    if (rentalPaymentAmount <= 0) {
+      setPaymentState("idle");
+      setPaymentFeedback(null);
+      setPaymentAmount(0);
+      setPaymentMode("unpaid");
+      return { ok: true, amount: 0 };
+    }
+
+    const key = paymentCommandKey ?? paymentCommandKeyRef.current ?? createClientId();
+    paymentCommandKeyRef.current = key;
+    setPaymentCommandKey(key);
+    setPaymentState("processing");
+    setPaymentFeedback(null);
+
+    const persist = () => recordPayment(
+      context.data!.usahaId,
+      {
+        penyewaanId: targetRentalId,
+        akunKeuanganId: paymentAccountId,
+        jenis: paymentMode === "paid" ? "pelunasan" : "dp",
+        metode: paymentMethod,
+        amount: rentalPaymentAmount,
+        dibayarAt: formatDateTimeLocalInTimezone(new Date(), context.data!.timezone),
+        referenceText: null,
+        catatan: null,
+      },
+      {
+        idempotencyKey: key,
+        requestId: createClientId(),
+        businessTimezone: context.data!.timezone,
+      },
+    );
+
+    try {
+      await persist();
+    } catch (error) {
+      try {
+        const reconciliation = await reconcilePaymentCommand(context.data.usahaId, key);
+        if (reconciliation.state !== "committed") {
+          if (reconciliation.state === "not_found") {
+            paymentCommandKeyRef.current = null;
+            setPaymentCommandKey(null);
+            setPaymentState(isBusinessConflict(error) ? "conflict" : "error");
+            setPaymentFeedback(commandMessage(error, "Pembayaran belum tercatat."));
+          } else {
+            setPaymentState("unknown");
+            setPaymentFeedback("Rental sudah aktif, tetapi pembayaran belum dapat dipastikan. Periksa Finance sebelum mencoba lagi.");
+          }
+          return { ok: false, amount: 0 };
+        }
+      } catch {
+        setPaymentState("unknown");
+        setPaymentFeedback("Rental sudah aktif, tetapi pembayaran belum dapat dipastikan. Periksa Finance sebelum mencoba lagi.");
+        return { ok: false, amount: 0 };
+      }
+    }
+
+    setPaymentState("idle");
+    setPaymentFeedback(null);
+    paymentCommandKeyRef.current = null;
+    setPaymentCommandKey(null);
+    setPaymentAmount(0);
+    setPaymentMode("unpaid");
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["keuangan"] }),
+      queryClient.invalidateQueries({ queryKey: ["penyewaan", "operational-workspace", context.data.usahaId, targetRentalId] }),
+      queryClient.invalidateQueries({ queryKey: ["keuangan", "rental-payment-summary"] }),
+    ]).catch(() => setPaymentFeedback("Pembayaran sudah tercatat, tetapi ringkasan belum diperbarui."));
+    return { ok: true, amount: rentalPaymentAmount };
+  };
+
   const createRentalMutation = useMutation({
     mutationFn: async () => {
       if (!context.data) throw new Error("Konteks Usaha belum tersedia.");
@@ -1224,7 +1324,7 @@ export function RentalWalkIn() {
       if (isSmartBookingFlow) {
         const booking = smartBookingPrefill.data;
         if (!booking || smartBookingPrefillState !== "ready") {
-          throw new Error("Snapshot booking belum selesai dipersiapkan.");
+          throw new Error("Data reservasi belum siap.");
         }
         if (booking.workflow_status !== "ready_for_checkout") {
           throw new Error("Booking harus berstatus Siap checkout.");
@@ -1241,12 +1341,6 @@ export function RentalWalkIn() {
           }
           if (!canMoveFromPeriod) {
             throw new Error("Jam aktual pengambilan dan pengembalian harus diisi terlebih dahulu.");
-          }
-          if (
-            startAt.slice(0, 10) !== booking.requested_pickup_date ||
-            endAt.slice(0, 10) !== booking.requested_return_date
-          ) {
-            throw new Error("Tanggal transaksi harus mengikuti jadwal booking yang telah disetujui.");
           }
         }
         if (saleCartLines.length > 0 && !paymentAccountId) {
@@ -1359,67 +1453,123 @@ export function RentalWalkIn() {
       );
     },
     onSuccess: async (result) => {
-      if (isSmartBookingFlow) {
-        const booking = smartBookingPrefill.data;
-        directAfterCreateRef.current = false;
-        setRentalCommandState("idle");
-        if (!booking) throw new Error("Referensi Reservasi tidak tersedia setelah checkout.");
+      directAfterCreateRef.current = false;
+      setRentalCommandState("idle");
+      setOperationalFeedback("");
 
-        setSaleCart({});
-        setSaleBonusReasons({});
-        setDraftLines([]);
-        setPickerLines([]);
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["penyewaan"] }),
-          queryClient.invalidateQueries({ queryKey: ["penjualan"] }),
-          queryClient.invalidateQueries({ queryKey: ["inventaris"] }),
-          queryClient.invalidateQueries({ queryKey: ["keuangan"] }),
-          queryClient.invalidateQueries({ queryKey: ["akasha-smart-booking"] }),
-        ]);
-        navigate(paths.reservasi + "/" + booking.smart_booking_id);
+      const response = result as unknown as Record<string, unknown>;
+      const transactionResult = response.transaction_result && typeof response.transaction_result === "object"
+        ? response.transaction_result as Record<string, unknown>
+        : response;
+      const rentalIdFromResult = typeof response.penyewaan_id === "string" && response.penyewaan_id
+        ? response.penyewaan_id
+        : null;
+      const saleIdFromResult = typeof response.penjualan_id === "string" && response.penjualan_id
+        ? response.penjualan_id
+        : null;
+      const rentalNumber = typeof transactionResult.nomor_penyewaan === "string"
+        ? transactionResult.nomor_penyewaan
+        : typeof response.nomor_penyewaan === "string" ? response.nomor_penyewaan : null;
+      const returnedTotal = Number(transactionResult.total_amount ?? response.total_amount);
+      const returnedDiscount = Number(transactionResult.discount_amount ?? response.discount_amount);
+      const returnedPaid = Number(transactionResult.amount_paid ?? response.amount_paid);
+      const summaryTotal = Number.isFinite(returnedTotal) && returnedTotal >= 0
+        ? returnedTotal
+        : checkoutTotal;
+      const summaryDiscount = Number.isFinite(returnedDiscount) && returnedDiscount >= 0
+        ? returnedDiscount
+        : Math.max(0, totalRental + saleSubtotal - checkoutTotal);
+      const renterName = selectedRenter?.nama_lengkap
+        ?? smartBookingPrefill.data?.customer_name
+        ?? reservationPrefill.data?.penyewa_nama
+        ?? "Penyewa";
+      const actualStartAt = rentalIdFromResult
+        ? (typeof transactionResult.jadwal_mulai === "string" ? transactionResult.jadwal_mulai : localDateTimeToUtcIso(startAt, context.data!.timezone))
+        : null;
+      const actualEndAt = rentalIdFromResult
+        ? (typeof transactionResult.jadwal_kembali === "string" ? transactionResult.jadwal_kembali : localDateTimeToUtcIso(endAt, context.data!.timezone))
+        : null;
+
+      if (saleIdFromResult) setMixedSaleId(saleIdFromResult);
+      if (rentalIdFromResult) setRentalId(rentalIdFromResult);
+      setSaleCart({});
+      setSaleBonusReasons({});
+      setPickerLines([]);
+
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["penyewaan"] }),
+        queryClient.invalidateQueries({ queryKey: ["penjualan"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventaris"] }),
+        queryClient.invalidateQueries({ queryKey: ["keuangan"] }),
+        queryClient.invalidateQueries({ queryKey: ["akasha-smart-booking"] }),
+      ]).catch(() => {
+        setOperationalFeedback("Rental sudah dibuat. Sebagian ringkasan halaman belum diperbarui otomatis; muat ulang bila angka belum berubah.");
+      });
+
+      if (!rentalIdFromResult) {
+        const salePaid = Number.isFinite(returnedPaid) && returnedPaid > 0 ? returnedPaid : 0;
+        setSuccessSummary({
+          penyewaanId: null,
+          rentalNumber: null,
+          rentalStatus: "Aktif",
+          renterName,
+          startAt: null,
+          endAt: null,
+          rentalTotal: 0,
+          checkoutTotal: summaryTotal,
+          discountAmount: summaryDiscount,
+          paidAmount: salePaid,
+          paymentLabel: salePaid >= summaryTotal ? "Lunas" : salePaid > 0 ? "Sebagian dibayar" : "Belum bayar",
+        });
+        setSuccessDialogOpen(true);
         return;
       }
 
-      const id = result.penyewaan_id;
-      if (!id) throw new Error("Rental berhasil dibuat tetapi ID penyewaan tidak dikembalikan.");
-      const directActivationCommitted = directAfterCreateRef.current;
-      if ("penjualan_id" in result && typeof result.penjualan_id === "string") {
-        setMixedSaleId(result.penjualan_id);
-        setSaleCart({});
-        setSaleBonusReasons({});
-      }
-      setRentalId(id);
-      await queryClient.invalidateQueries({ queryKey: ["penyewaan"] });
-      if ("penjualan_id" in result && typeof result.penjualan_id === "string") {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["penjualan"] }),
-          queryClient.invalidateQueries({ queryKey: ["inventaris"] }),
-          queryClient.invalidateQueries({ queryKey: ["keuangan"] }),
-        ]);
+      const initialPaymentMode = paymentMode;
+      const saleAmountPaid = Number(transactionResult.subtotal_penjualan ?? 0);
+      const initialPayment = await persistInitialRentalPayment(rentalIdFromResult, saleAmountPaid);
+      if (!initialPayment.ok) {
+        setOperationalFeedback(paymentFeedback ?? "Rental sudah aktif, tetapi pembayaran belum tercatat. Selesaikan pembayaran dari bagian Pembayaran tanpa membuat rental baru atau mengaktifkan ulang rental.");
+        return;
       }
 
-      if (directActivationCommitted) {
-        directAfterCreateRef.current = false;
-        setRentalCommandState("idle");
-        setOperationalFeedback("Penyewaan langsung aktif. Penetapan unit dan serah-terima tersimpan dalam satu transaksi.");
-        await queryClient.invalidateQueries({ queryKey: ["penyewaan", "operational-workspace", context.data?.usahaId, id] });
-      } else if (directAfterCreateRef.current) {
-        directAfterCreateRef.current = false;
-        await activateImmediatelyAfterCreate(id);
-      } else {
-        setRentalCommandState("idle");
-      }
+      // Mixed checkout reports the paid sale amount; rental DP is recorded
+      // separately through Finance after the activation command has committed.
+      const checkoutPaidAmount = Number.isFinite(returnedPaid) && returnedPaid >= 0 ? returnedPaid : 0;
+      const actualPaidAmount = checkoutPaidAmount + initialPayment.amount;
+      const isMixedCheckout = saleIdFromResult !== null;
+      const paymentLabel = actualPaidAmount <= 0
+        ? "Belum bayar"
+        : actualPaidAmount >= summaryTotal
+          ? "Lunas"
+          : isMixedCheckout
+            ? "Sebagian dibayar"
+            : initialPaymentMode === "paid" ? "Pembayaran sebagian" : "DP tercatat";
+      setSuccessSummary({
+        penyewaanId: rentalIdFromResult,
+        rentalNumber,
+        rentalStatus: "Aktif",
+        renterName,
+        startAt: actualStartAt,
+        endAt: actualEndAt,
+        rentalTotal: draftRentalPaymentTotal,
+        checkoutTotal: summaryTotal,
+        discountAmount: summaryDiscount,
+        paidAmount: actualPaidAmount,
+        paymentLabel,
+      });
+      setSuccessDialogOpen(true);
     },
     onError: async (error) => {
       if (isSmartBookingFlow) {
         if (isUnknownOutcome(error)) {
           setRentalCommandState("unknown");
-          setOperationalFeedback("Status konversi belum dapat dipastikan. Gunakan tombol yang sama untuk mengulang dengan kunci transaksi identik; server akan mengembalikan hasil yang sudah tersimpan tanpa membuat transaksi ganda.");
+          setOperationalFeedback("Status aktivasi belum dapat dipastikan. Gunakan tombol yang sama untuk memeriksa hasil dengan kunci transaksi identik; server tidak akan membuat rental atau serah-terima ganda.");
           return;
         }
+          setRentalCommandState(isBusinessConflict(error) ? "conflict" : "error");
         directAfterCreateRef.current = false;
-        setRentalCommandState(isBusinessConflict(error) ? "conflict" : "error");
-        setOperationalFeedback(commandMessage(error, "Proses transaksi Reservasi gagal. Periksa jadwal, tarif, akun pembayaran, dan stok terkini."));
+        setOperationalFeedback(commandMessage(error, "Aktivasi rental dari booking gagal. Periksa periode, tarif, akun pembayaran, dan stok terkini."));
         setRentalCommandKey(createClientId());
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["akasha-smart-booking", "detail", context.data?.usahaId, smartBookingIdFromQuery] }),
@@ -1429,23 +1579,16 @@ export function RentalWalkIn() {
       }
 
       if (!context.data) {
-        directAfterCreateRef.current = false;
         setRentalCommandState("unknown");
         return;
       }
       if (isUnknownOutcome(error)) {
-        const directActivationRequested = directAfterCreateRef.current;
+        const activationRequested = directAfterCreateRef.current;
         const commandName = saleCartLines.length > 0
-          ? directActivationRequested
-            ? "create_mixed_checkout_and_activate_with_discount"
-            : "create_mixed_checkout_with_discount"
+          ? activationRequested ? "create_mixed_checkout_and_activate_with_discount" : "create_mixed_checkout_with_discount"
           : isReservationFlow
-            ? directActivationRequested
-              ? "create_rental_from_reservation_and_activate_with_discount"
-              : "create_rental_from_reservation_with_discount"
-            : directActivationRequested
-              ? "create_direct_rental_and_activate_with_discount"
-              : "create_direct_rental_with_discount";
+            ? activationRequested ? "create_rental_from_reservation_and_activate_with_discount" : "create_rental_from_reservation_with_discount"
+            : activationRequested ? "create_direct_rental_and_activate_with_discount" : "create_direct_rental_with_discount";
         try {
           const reconciliation = await reconcileEventPromotionCheckout(
             context.data.usahaId,
@@ -1453,28 +1596,10 @@ export function RentalWalkIn() {
             saleCartLines.length > 0 ? rentalCommandKey : rentalCommandIdempotencyKey,
           );
           if (reconciliation.state === "committed" && reconciliation.response) {
-            const response = reconciliation.response;
-            const committedRentalId = typeof response.penyewaan_id === "string" ? response.penyewaan_id : "";
-            if (!committedRentalId) throw new Error("Hasil rekonsiliasi tidak memuat penyewaan_id.");
-            setRentalId(committedRentalId);
-            directAfterCreateRef.current = false;
-            if (saleCartLines.length > 0) {
-              const committedSaleId = typeof response.penjualan_id === "string" ? response.penjualan_id : "";
-              if (committedSaleId) setMixedSaleId(committedSaleId);
-              setSaleCart({});
-              setSaleBonusReasons({});
-              await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ["penjualan"] }),
-                queryClient.invalidateQueries({ queryKey: ["inventaris"] }),
-                queryClient.invalidateQueries({ queryKey: ["keuangan"] }),
-              ]);
-            }
-            setRentalCommandState("idle");
-            if (directActivationRequested) {
-              setOperationalFeedback("Penyewaan langsung aktif. Status transaksi, penetapan unit, dan serah-terima sudah terverifikasi.");
-            }
-            await queryClient.invalidateQueries({ queryKey: ["penyewaan"] });
-            await queryClient.invalidateQueries({ queryKey: ["penyewaan", "operational-workspace", context.data.usahaId, committedRentalId] });
+            // Replay the same idempotent command so the common success handler
+            // can finish Finance posting and show the transaction summary.
+            setRentalCommandState("unknown");
+            setOperationalFeedback("Server mengonfirmasi rental dan aktivasi sudah tersimpan. Tekan tombol pemeriksaan sekali lagi untuk memuat hasil tanpa membuat rental baru.");
             return;
           }
           if (reconciliation.state === "not_found") {
@@ -1514,10 +1639,12 @@ export function RentalWalkIn() {
       if (!paymentAccountId) throw new Error("Pilih akun penerima pembayaran.");
       if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) throw new Error("Nominal pembayaran harus lebih dari 0.");
       if (paymentAmount > paymentRemaining) throw new Error("Nominal pembayaran melebihi sisa pembayaran.");
-      if (!paymentCommandKey) setPaymentCommandKey(createClientId());
-      const key = paymentCommandKey ?? createClientId();
+      if (paymentMode === "paid" && paymentAmount !== paymentRemaining) throw new Error("Pelunasan harus sama dengan sisa pembayaran. Gunakan DP untuk pembayaran sebagian.");
+      const key = paymentCommandKey ?? paymentCommandKeyRef.current ?? createClientId();
+      paymentCommandKeyRef.current = key;
       setPaymentCommandKey(key);
       const jenis: RecordPaymentInput["jenis"] = paymentMode === "paid" ? "pelunasan" : "dp";
+      const paymentReceivedAt = new Date();
       return recordPayment(
         context.data.usahaId,
         {
@@ -1526,7 +1653,7 @@ export function RentalWalkIn() {
           jenis,
           metode: paymentMethod,
           amount: paymentAmount,
-          dibayarAt: formatDateTimeLocalInTimezone(new Date(), context.data.timezone),
+          dibayarAt: formatDateTimeLocalInTimezone(paymentReceivedAt, context.data.timezone),
           referenceText: null,
           catatan: null,
         },
@@ -1540,27 +1667,34 @@ export function RentalWalkIn() {
     onMutate: () => setPaymentState("processing"),
     onSuccess: async () => {
       setPaymentState("idle");
+      setPaymentFeedback(null);
+      paymentCommandKeyRef.current = null;
       setPaymentCommandKey(null);
       setPaymentAmount(0);
+      setPaymentMode("unpaid");
       await refreshOperational();
     },
     onError: async (error) => {
-      if (!context.data || !paymentCommandKey) {
+      const key = paymentCommandKeyRef.current ?? paymentCommandKey;
+      if (!context.data || !key) {
         setPaymentState("unknown");
         return;
       }
       try {
-        const reconciliation = await reconcilePaymentCommand(context.data.usahaId, paymentCommandKey);
+        const reconciliation = await reconcilePaymentCommand(context.data.usahaId, key);
         if (reconciliation.state === "committed") {
           setPaymentState("idle");
+          paymentCommandKeyRef.current = null;
           setPaymentCommandKey(null);
           setPaymentAmount(0);
           await refreshOperational();
           return;
         }
         if (reconciliation.state === "not_found") {
+          paymentCommandKeyRef.current = null;
           setPaymentCommandKey(null);
           setPaymentState(isBusinessConflict(error) ? "conflict" : "error");
+          setPaymentFeedback(commandMessage(error, "Pencatatan pembayaran gagal."));
           return;
         }
       } catch {
@@ -1570,35 +1704,6 @@ export function RentalWalkIn() {
     },
   });
 
-  const activationMutation = useMutation({
-    mutationFn: async (targetRentalId?: string) => {
-      const id = targetRentalId ?? rentalId;
-      if (!id) throw new Error("Rental belum disiapkan.");
-      return runActivation(id);
-    },
-    onMutate: () => {
-      setOperationalFeedback("");
-      setRentalCommandState("processing");
-    },
-    onSuccess: async () => {
-      setRentalCommandState("idle");
-      setUnitExceptionOpen(false);
-      setOperationalFeedback("Penyewaan berhasil diaktifkan. Unit ditetapkan melalui orchestration server dan serah-terima tercatat.");
-      await refreshOperational();
-    },
-    onError: async (error) => {
-      setRentalCommandState("error");
-      const message = commandMessage(error, "Serah-terima dan aktivasi rental gagal.");
-      if (isUnknownOutcome(error)) {
-        setOperationalFeedback("Status serah-terima belum dapat dipastikan. Jangan mengirim ulang mutation secara buta. Muat ulang workspace untuk memverifikasi state server.");
-        return;
-      }
-      setOperationalFeedback(message);
-      if (message.toLowerCase().includes("unit") || message.toLowerCase().includes("assignment")) {
-        setUnitExceptionOpen(true);
-      }
-    },
-  });
 
   const selectedRenterIsValid = isReservationFlow
     ? Boolean(reservationPrefill.data && selectedRenterId === reservationPrefill.data.penyewa_id)
@@ -1631,6 +1736,19 @@ export function RentalWalkIn() {
   const saleAccountReady = isSmartBookingFlow
     ? saleCartLines.length === 0 || (Boolean(paymentAccountId) && accounts.isSuccess)
     : saleSubtotal <= 0 || (Boolean(paymentAccountId) && accounts.isSuccess);
+  const hasRentalLinesForPayment = isReservationFlow
+    ? reservationLines.length > 0
+    : draftLines.length > 0;
+  const initialRentalPaymentValid = paymentMode === "unpaid" || Boolean(
+    hasRentalLinesForPayment &&
+    paymentAccountId &&
+    accounts.isSuccess &&
+    Number.isFinite(paymentAmount) &&
+    paymentAmount > 0 &&
+    paymentAmount <= checkoutTotal &&
+    paymentAmount >= saleSubtotal &&
+    (paymentMode !== "paid" || paymentAmount === checkoutTotal)
+  );
   const canPrepareRental = Boolean(
     smartBookingReady &&
     selectedRenterIsValid &&
@@ -1639,24 +1757,16 @@ export function RentalWalkIn() {
     discountValidForFlow &&
     !hasBonusLineWithoutReason &&
     saleAccountReady &&
+    initialRentalPaymentValid &&
     reservationContinuationIsValid &&
     (!isReservationFlow || !reservationPrefill.isPending) &&
     (!isSmartBookingFlow || !smartBookingPrefill.isPending),
   );
 
-  const handlePrepareRental = () => {
-    if (!canPrepareRental || createRentalMutation.isPending || activationMutation.isPending) return;
-    if (rentalCommandState !== "unknown") directAfterCreateRef.current = false;
-    createRentalMutation.mutate();
-  };
-
   const handleDirectRental = () => {
-    if (!canPrepareRental || createRentalMutation.isPending || activationMutation.isPending) return;
-    if (rentalId) {
-      activationMutation.mutate(rentalId);
-      return;
-    }
+    if (!canPrepareRental || createRentalMutation.isPending) return;
     if (rentalCommandState !== "unknown") directAfterCreateRef.current = true;
+    setOperationalFeedback("");
     createRentalMutation.mutate();
   };
 
@@ -1962,7 +2072,11 @@ export function RentalWalkIn() {
 
   const workspace = operationalWorkspace.data;
   const prepared = rentalCreated && Boolean(workspace);
-  const showPayment = prepared;
+  const showPayment = hasRentalLinesForPayment && (!rentalCreated || prepared);
+  const paymentPanelTotal = prepared ? operationalTotal : checkoutTotal;
+  const paymentPanelPaid = prepared ? paymentRecorded : 0;
+  const paymentPanelRemaining = Math.max(0, paymentPanelTotal - paymentPanelPaid);
+  const paymentPanelStatus = paymentStatus(paymentPanelPaid, paymentPanelTotal);
   const showOperations = prepared;
   const showOutput = prepared && isActive;
 
@@ -2068,7 +2182,7 @@ export function RentalWalkIn() {
                     }}><Trash2 className="size-3" /></Button>
                   </>
                   ) : (
-                    <span className="rounded-md bg-background px-2 py-1 text-[9px] font-semibold">Snapshot × {jumlah}</span>
+                    <span className="rounded-md bg-background px-2 py-1 text-[9px] font-semibold">Reservasi × {jumlah}</span>
                   )}
                 </div>
               </div>
@@ -2697,9 +2811,7 @@ export function RentalWalkIn() {
                 <div className="flex items-start justify-between gap-3 pr-7">
                   <div className="min-w-0">
                     <DialogTitle className="text-[15px]">Tinjau pilihan</DialogTitle>
-                    <DialogDescription className="mt-1 text-[10px]">
-                      Periksa barang sewa, pembelian tambahan, jumlah, stok, dan tujuan pembayaran sebelum selesai.
-                    </DialogDescription>
+
                   </div>
                   <Button type="button" variant="ghost" size="icon" className="absolute right-3 top-3 size-8 rounded-lg" onClick={() => setCartReviewOpen(false)} aria-label="Tutup keranjang">
                     <X className="size-4" />
@@ -2873,14 +2985,12 @@ export function RentalWalkIn() {
               <ShoppingBag className="size-4 text-primary" />
               <AlertTitle className="text-[12px]">
                 {smartBookingPrefillState === "loading" || smartBookingPrefill.isPending
-                  ? "Menyiapkan snapshot Reservasi…"
-                  : "Snapshot Reservasi · " + (smartBookingPrefill.data?.reference_code ?? "Reservasi")}
+                  ? "Menyiapkan reservasi…"
+                  : "Reservasi · " + (smartBookingPrefill.data?.reference_code ?? "Reservasi")}
               </AlertTitle>
-              <AlertDescription className="text-[10px] leading-5">
-                {smartBookingPrefillState === "error"
-                  ? smartBookingPrefillError
-                  : "Daftar item dan jumlah mengikuti permintaan customer yang telah disetujui. Walk-in hanya menentukan waktu aktual dan pembayaran; harga, promo, serta stok akan dihitung ulang oleh server saat transaksi."}
-              </AlertDescription>
+              {smartBookingPrefillState === "error" ? (
+                <AlertDescription className="text-[10px] leading-5">{smartBookingPrefillError}</AlertDescription>
+              ) : null}
               {smartBookingPrefillState === "error" ? (
                 <Button
                   type="button"
@@ -3029,16 +3139,12 @@ export function RentalWalkIn() {
                         <Input
                           type="datetime-local"
                           value={startAt}
-                          min={isSmartBookingFlow && smartBookingPrefill.data?.requested_pickup_date
-                            ? smartBookingPrefill.data.requested_pickup_date + "T00:00"
-                            : isReservationFlow && reservationPrefill.data
-                              ? reservationPrefill.data.mulai_reservasi + "T00:00"
-                              : undefined}
-                          max={isSmartBookingFlow && smartBookingPrefill.data?.requested_pickup_date
-                            ? smartBookingPrefill.data.requested_pickup_date + "T23:59"
-                            : isReservationFlow && reservationPrefill.data
-                              ? reservationPrefill.data.mulai_reservasi + "T23:59"
-                              : undefined}
+                          min={isReservationFlow && reservationPrefill.data
+                            ? reservationPrefill.data.mulai_reservasi + "T00:00"
+                            : undefined}
+                          max={isReservationFlow && reservationPrefill.data
+                            ? reservationPrefill.data.mulai_reservasi + "T23:59"
+                            : undefined}
                           onChange={(event) => setStartAt(event.target.value)}
                           className="h-10 rounded-xl text-xs"
                         />
@@ -3048,16 +3154,12 @@ export function RentalWalkIn() {
                         <Input
                           type="datetime-local"
                           value={endAt}
-                          min={isSmartBookingFlow && smartBookingPrefill.data?.requested_return_date
-                            ? smartBookingPrefill.data.requested_return_date + "T00:00"
-                            : isReservationFlow && reservationPrefill.data
-                              ? reservationPrefill.data.selesai_reservasi + "T00:00"
-                              : undefined}
-                          max={isSmartBookingFlow && smartBookingPrefill.data?.requested_return_date
-                            ? smartBookingPrefill.data.requested_return_date + "T23:59"
-                            : isReservationFlow && reservationPrefill.data
-                              ? reservationPrefill.data.selesai_reservasi + "T23:59"
-                              : undefined}
+                          min={isReservationFlow && reservationPrefill.data
+                            ? reservationPrefill.data.selesai_reservasi + "T00:00"
+                            : undefined}
+                          max={isReservationFlow && reservationPrefill.data
+                            ? reservationPrefill.data.selesai_reservasi + "T23:59"
+                            : undefined}
                           onChange={(event) => setEndAt(event.target.value)}
                           className="h-10 rounded-xl text-xs"
                         />
@@ -3065,19 +3167,12 @@ export function RentalWalkIn() {
                     </div>
                     {isSmartBookingFlow ? (
                       <p className="mt-2 text-[9px] leading-4 text-muted-foreground">
-                        Booking website hanya menetapkan tanggal. Pilih jam aktual pengambilan dan pengembalian sesuai serah-terima di lokasi. Tanggal tetap mengikuti booking; durasi dan tarif dihitung ulang oleh mesin rental.
+                        Jadwal booking menjadi acuan awal. Admin dapat menyesuaikan tanggal dan jam aktual pengambilan maupun pengembalian; durasi, tarif, dan ketersediaan dihitung ulang mengikuti periode ini.
                       </p>
                     ) : isReservationFlow ? (
                       <p className="mt-2 text-[9px] leading-4 text-muted-foreground">
                         Isi jam mulai saat penyewa benar-benar datang dan jam kembali sesuai kesepakatan. Tanggal mengikuti reservasi dan waktu dikonversi memakai timezone Usaha.
                       </p>
-                    ) : null}
-                    {isSmartBookingFlow && smartBookingPrefill.data && startAt && endAt &&
-                      (startAt.slice(0, 10) !== smartBookingPrefill.data.requested_pickup_date ||
-                        endAt.slice(0, 10) !== smartBookingPrefill.data.requested_return_date) ? (
-                      <Alert variant="destructive" className="mt-2 rounded-lg">
-                        <AlertDescription>Tanggal transaksi harus mengikuti tanggal booking yang sudah disetujui. Ubah jam tanpa menggeser tanggalnya.</AlertDescription>
-                      </Alert>
                     ) : null}
                     {isReservationFlow && reservationPrefill.data && startAt && endAt &&
                       (startAt.slice(0, 10) !== reservationPrefill.data.mulai_reservasi || endAt.slice(0, 10) !== reservationPrefill.data.selesai_reservasi) ? (
@@ -3171,7 +3266,6 @@ export function RentalWalkIn() {
                   ) : (
                     <p className="mt-3 rounded-xl border border-dashed p-4 text-center text-[10px] text-muted-foreground">Reservasi belum memiliki barang atau paket.</p>
                   )}
-                  <p className="mt-3 text-[9px] leading-4 text-muted-foreground">Barang, jumlah, dan harga mengikuti reservasi yang sudah dikonfirmasi. Untuk mengubah pilihan, selesaikan koreksi di alur reservasi terlebih dahulu.</p>
                 </CardContent>
               </section>
             ) : (
@@ -3192,11 +3286,7 @@ export function RentalWalkIn() {
                   </Badge>
                 </div>
 
-                {isSmartBookingFlow ? (
-                  <p className="mt-3 rounded-xl border border-primary/15 bg-primary/[0.035] px-3 py-2.5 text-[9px] leading-4 text-muted-foreground">
-                    Item, jumlah, dan tarif acuan mengikuti snapshot booking yang disetujui customer. Tarif harus masih aktif. Perubahan item hanya dapat diajukan melalui portal customer.
-                  </p>
-                ) : (
+                {isSmartBookingFlow ? null : (
                   <Button
                     type="button"
                     variant="outline"
@@ -3343,7 +3433,7 @@ export function RentalWalkIn() {
                           <p className="mt-0.5 truncate text-[9px] text-muted-foreground">{line.description} · {line.input.duration_periods} periode</p>
                           <div className="mt-1.5 flex items-center gap-1.5">
                             {isSmartBookingFlow ? (
-                              <Badge variant="outline" className="text-[8px]">Snapshot customer · {line.input.jumlah} unit</Badge>
+                              <Badge variant="outline" className="text-[8px]">Item reservasi · {line.input.jumlah} unit</Badge>
                             ) : (
                               <>
                                 <Button type="button" variant="outline" size="icon" className="size-7 rounded-lg" onClick={() => updateLineQuantity(line.key, -1)} disabled={Number(line.input.jumlah) <= 1}>−</Button>
@@ -3576,11 +3666,7 @@ export function RentalWalkIn() {
                   <span className="text-muted-foreground">{prepared && mixedSaleId ? "Total checkout" : isReservationFlow ? "Total rental" : "Total checkout"}</span>
                   <span className="text-[16px] font-bold">{formatRentalMoney(prepared ? (mixedSaleId ? Number(mixedReceipt.data?.total_amount ?? operationalTotal) : operationalTotal) : isReservationFlow ? discountedRentalTotal : checkoutTotal, isReservationFlow && !prepared ? rentalCurrencyCode : "IDR")}</span>
                 </div>
-                {!rentalCreated ? (
-                  <p className="mt-2 text-[9px] text-muted-foreground">
-                    Pilih mode tindakan pada tombol bawah. Transaksi penjualan ikut dibuat otomatis bila keranjang memuat barang jual.
-                  </p>
-                ) : null}
+
               </div>
 
               {rentalCommandState === "unknown" && !rentalCreated ? (
@@ -3613,10 +3699,10 @@ export function RentalWalkIn() {
                     <WalletCards className="size-4 text-emerald-700" />
                     <div>
                       <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Pembayaran</p>
-                      <h2 className="text-[14px] font-bold">{formatRentalMoney(operationalTotal, "IDR")}</h2>
+                      <h2 className="text-[14px] font-bold">{formatRentalMoney(paymentPanelTotal, "IDR")}</h2>
                     </div>
                   </div>
-                  <Badge variant={currentPaymentStatus === "paid" ? "default" : currentPaymentStatus === "partial" ? "secondary" : "outline"} className="rounded-full text-[9px]">{statusLabel(currentPaymentStatus)}</Badge>
+                  <Badge variant={paymentPanelStatus === "paid" ? "default" : paymentPanelStatus === "partial" ? "secondary" : "outline"} className="rounded-full text-[9px]">{statusLabel(paymentPanelStatus)}</Badge>
                 </div>
 
                 <div className="mt-2 grid grid-cols-3 gap-1.5">
@@ -3630,10 +3716,15 @@ export function RentalWalkIn() {
                       type="button"
                       variant={paymentMode === mode ? "default" : "outline"}
                       className="h-8 rounded-full px-2 text-[9px]"
-                      disabled={currentPaymentStatus === "paid" && mode !== "paid"}
+                      disabled={prepared && paymentPanelStatus === "paid" && mode !== "paid"}
                       onClick={() => {
                         setPaymentMode(mode);
-                        if (mode === "paid") setPaymentAmount(paymentRemaining);
+                        if (mode === "paid") {
+                          setPaymentAmount(prepared ? paymentRemaining : checkoutTotal);
+                        }
+                        if (mode === "dp") {
+                          setPaymentAmount(!prepared && bookingDpAmount > 0 ? bookingDpAmount : paymentAmount);
+                        }
                         if (mode === "unpaid") setPaymentAmount(0);
                       }}
                     >
@@ -3645,15 +3736,15 @@ export function RentalWalkIn() {
                 <div className="mt-2 grid grid-cols-2 gap-1.5">
                   <div className="rounded-lg border px-2.5 py-2">
                     <p className="text-[8px] text-muted-foreground">Sudah bayar</p>
-                    <p className="mt-0.5 text-[10px] font-bold">{formatRentalMoney(paymentRecorded, "IDR")}</p>
+                    <p className="mt-0.5 text-[10px] font-bold">{formatRentalMoney(paymentPanelPaid, "IDR")}</p>
                   </div>
                   <div className="rounded-lg border px-2.5 py-2">
                     <p className="text-[8px] text-muted-foreground">Sisa</p>
-                    <p className="mt-0.5 text-[10px] font-bold">{formatRentalMoney(paymentRemaining, "IDR")}</p>
+                    <p className="mt-0.5 text-[10px] font-bold">{formatRentalMoney(paymentPanelRemaining, "IDR")}</p>
                   </div>
                 </div>
 
-                {currentPaymentStatus !== "paid" && paymentMode !== "unpaid" ? (
+                {(!prepared || paymentPanelStatus !== "paid") && paymentMode !== "unpaid" ? (
                   <div className="mt-2.5 space-y-2">
                     <label className="space-y-1">
                       <span className="text-[9px] font-medium text-muted-foreground">Nominal</span>
@@ -3664,35 +3755,48 @@ export function RentalWalkIn() {
                           min={1}
                           value={paymentAmount || ""}
                           onChange={(event) => setPaymentAmount(Number(event.target.value))}
-                          className="h-10 border-0 px-2 text-right text-[12px] font-bold shadow-none focus-visible:ring-0"
-                          placeholder={paymentMode === "paid" ? String(paymentRemaining) : "0"}
+                          readOnly={paymentMode === "paid"}
+                          className="h-10 border-0 px-2 text-right text-[12px] font-bold shadow-none focus-visible:ring-0 read-only:opacity-75"
+                          placeholder={paymentMode === "paid" ? String(paymentPanelRemaining) : "0"}
                         />
                       </div>
                     </label>
 
-                    <label className="space-y-1">
-                      <span className="text-[9px] font-medium text-muted-foreground">Uang masuk ke</span>
-                      <Select value={paymentAccountId} onValueChange={setPaymentAccountId}>
-                        <SelectTrigger className="h-10 rounded-xl text-[10px]"><SelectValue placeholder={accounts.isPending ? "Memuat akun…" : "Pilih akun uang"} /></SelectTrigger>
-                        <SelectContent>
-                          {(accounts.data ?? []).map((account) => (
-                            <SelectItem key={account.akun_keuangan_id} value={account.akun_keuangan_id}>
-                              {account.nama_akun}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </label>
-                    <p className="text-[8px] text-muted-foreground">Metode pembayaran default: Cash. Finance tetap mencatat payment dan transaksi pemasukan melalui command existing.</p>
+                    {saleCartLines.length > 0 && !prepared ? null : (
+                      <label className="space-y-1">
+                        <span className="text-[9px] font-medium text-muted-foreground">Uang masuk ke</span>
+                        <Select value={paymentAccountId} onValueChange={setPaymentAccountId}>
+                          <SelectTrigger className="h-10 rounded-xl text-[10px]"><SelectValue placeholder={accounts.isPending ? "Memuat akun…" : "Pilih akun uang"} /></SelectTrigger>
+                          <SelectContent>
+                            {(accounts.data ?? []).map((account) => (
+                              <SelectItem key={account.akun_keuangan_id} value={account.akun_keuangan_id}>
+                                {account.nama_akun}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </label>
+                    )}
+                    {!prepared && paymentAmount <= 0 ? (
+                      <p className="text-[8px] text-destructive">Masukkan nominal pembayaran lebih dari Rp0 atau pilih Belum Bayar.</p>
+                    ) : null}
+                    {!prepared && paymentAmount > checkoutTotal ? (
+                      <p className="text-[8px] text-destructive">Nominal tidak boleh melebihi total checkout.</p>
+                    ) : null}
+                    {!prepared && paymentAmount < saleSubtotal ? (
+                      <p className="text-[8px] text-destructive">Nominal minimal mencakup total pembelian.</p>
+                    ) : null}
 
-                    <Button
-                      type="button"
-                      className="h-10 w-full rounded-xl text-[10px]"
-                      disabled={paymentState === "processing" || !paymentAccountId || paymentAmount <= 0 || paymentAmount > paymentRemaining}
-                      onClick={() => paymentMutation.mutate()}
-                    >
-                      {paymentState === "processing" ? <><Loader2 className="animate-spin" /> Mencatat…</> : <><CreditCard className="size-4" />{paymentActionLabel}</>}
-                    </Button>
+                    {prepared ? (
+                      <Button
+                        type="button"
+                        className="h-10 w-full rounded-xl text-[10px]"
+                        disabled={paymentState === "processing" || paymentState === "unknown" || !paymentAccountId || paymentAmount <= 0 || paymentAmount > paymentPanelRemaining || (paymentMode === "paid" && paymentAmount !== paymentPanelRemaining)}
+                        onClick={() => paymentMutation.mutate()}
+                      >
+                        {paymentState === "processing" ? <><Loader2 className="animate-spin" /> Mencatat…</> : <><CreditCard className="size-4" />{paymentActionLabel}</>}
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -3706,10 +3810,9 @@ export function RentalWalkIn() {
                 {paymentState === "error" || paymentState === "conflict" ? (
                   <Alert variant="destructive" className="mt-2.5 rounded-xl">
                     <AlertTitle>Pembayaran belum tersimpan</AlertTitle>
-                    <AlertDescription>{paymentMutation.error ? commandMessage(paymentMutation.error, "Pencatatan pembayaran gagal.") : "Validasi pembayaran gagal."}</AlertDescription>
+                    <AlertDescription>{paymentFeedback ?? (paymentMutation.error ? commandMessage(paymentMutation.error, "Pencatatan pembayaran gagal.") : "Validasi pembayaran gagal.")}</AlertDescription>
                   </Alert>
                 ) : null}
-                <p className="mt-2 text-[8px] leading-4 text-muted-foreground">Finance tetap menjadi source of truth. Pembayaran dari workspace ini tetap membuat payment dan financial transaction melalui command Finance existing.</p>
               </CardContent>
             </section>
           ) : null}
@@ -3728,7 +3831,7 @@ export function RentalWalkIn() {
                   {isActive ? (
                     <Badge className="rounded-full text-[9px]">Serah-terima tercatat</Badge>
                   ) : (
-                    <Badge variant="secondary" className="rounded-full text-[9px]">Auto saat Langsung Sewa</Badge>
+                    <Badge variant="secondary" className="rounded-full text-[9px]">Belum ditetapkan</Badge>
                   )}
                 </div>
 
@@ -3737,8 +3840,8 @@ export function RentalWalkIn() {
                     <div className="flex items-center gap-2.5">
                       <span className="grid size-7 place-items-center rounded-lg bg-emerald-50 text-emerald-700"><Check className="size-3.5" /></span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[10px] font-semibold">Sistem akan memilih unit otomatis.</p>
-                        <p className="mt-0.5 text-[9px] text-muted-foreground">Manual unit hanya dipakai jika auto-assignment gagal atau operator perlu substitution.</p>
+                        <p className="text-[10px] font-semibold">Unit ditetapkan saat aktivasi rental.</p>
+                        <p className="mt-0.5 text-[9px] text-muted-foreground">Unit fisik ditetapkan otomatis oleh sistem saat rental diaktifkan. Serah-terima langsung tercatat pada proses Langsung Sewa.</p>
                       </div>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -3752,7 +3855,7 @@ export function RentalWalkIn() {
                         <PackageCheck className="size-3.5" />
                         {unitExceptionOpen ? "Tutup Penetapan Unit" : "Tetapkan / Pilih Unit"}
                       </Button>
-                      <span className="text-[8px] text-muted-foreground">Manual tersedia bila admin perlu menentukan unit fisik; Langsung Sewa tetap auto-assignment.</span>
+                      <span className="text-[8px] text-muted-foreground">Pilih unit melalui workspace rental bila diperlukan pada proses serah-terima.</span>
                     </div>
                   </div>
                 ) : (
@@ -3849,58 +3952,125 @@ export function RentalWalkIn() {
           </div>
 
           {!rentalCreated ? (
-            <div className="flex gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-10 rounded-xl px-3 text-[9px]"
-                disabled={!canPrepareRental || createRentalMutation.isPending || activationMutation.isPending || (isSmartBookingFlow && rentalCommandState === "unknown" && directAfterCreateRef.current)}
-                onClick={handlePrepareRental}
-              >
-                {createRentalMutation.isPending && !directAfterCreateRef.current ? <Loader2 className="animate-spin" /> : <ArrowRight />}
-                {createRentalMutation.isPending && !directAfterCreateRef.current
-                  ? "Menyiapkan…"
-                  : isSmartBookingFlow
-                    ? rentalCommandState === "unknown" ? "Ulangi proses sebelumnya" : "Proses booking"
-                    : isReservationFlow
-                      ? "Buat Penyewaan"
-                      : "Siapkan Rental"}
-              </Button>
-              <Button
-                type="button"
-                className="h-10 rounded-xl px-3 text-[9px]"
-                disabled={!canPrepareRental || createRentalMutation.isPending || activationMutation.isPending || (isSmartBookingFlow && draftLines.length === 0) || (isSmartBookingFlow && rentalCommandState === "unknown" && !directAfterCreateRef.current)}
-                onClick={handleDirectRental}
-              >
-                {(createRentalMutation.isPending && directAfterCreateRef.current) || activationMutation.isPending ? <Loader2 className="animate-spin" /> : <PackageCheck className="size-3.5" />}
-                {(createRentalMutation.isPending && directAfterCreateRef.current) || activationMutation.isPending
-                  ? "Menyiapkan…"
-                  : isSmartBookingFlow
-                    ? "Proses & aktifkan rental"
-                    : isReservationFlow
-                      ? "Buat & Aktifkan Rental"
-                      : "Langsung Sewa"}
-              </Button>
-            </div>
+            <Button
+              type="button"
+              className="h-10 rounded-xl px-4 text-[10px]"
+              disabled={!canPrepareRental || createRentalMutation.isPending}
+              onClick={handleDirectRental}
+            >
+              {createRentalMutation.isPending ? <Loader2 className="animate-spin" /> : <PackageCheck className="size-3.5" />}
+              {createRentalMutation.isPending
+                ? "Mengaktifkan rental…"
+                : rentalCommandState === "unknown" ? "Periksa hasil transaksi" : "Langsung Sewa"}
+            </Button>
           ) : isActive ? (
             <Button type="button" variant="outline" className="h-10 rounded-xl px-4 text-[10px]" onClick={() => setReceiptOpen(true)} disabled={!receiptData}>
               <ReceiptText className="size-3.5" /> Output
             </Button>
           ) : (
-            <Button
-              type="button"
-              className="h-10 rounded-xl px-4 text-[10px]"
-              disabled={activationMutation.isPending || operationalWorkspace.isPending}
-              onClick={() => activationMutation.mutate()}
-            >
-              {activationMutation.isPending ? <Loader2 className="animate-spin" /> : <PackageCheck className="size-3.5" />}
-              {activationMutation.isPending ? "Menyiapkan serah-terima…" : "Langsung Sewa"}
+            <Button asChild type="button" variant="outline" className="h-10 rounded-xl px-4 text-[10px]">
+              <Link to={paths.penyewaan + "/" + rentalId}>Lihat Rental</Link>
             </Button>
           )}
         </div>
       </div>
 
 
+
+      <Dialog
+        open={successDialogOpen}
+        onOpenChange={(open) => {
+          setSuccessDialogOpen(open);
+          if (!open) setSuccessSummary(null);
+        }}
+      >
+        <DialogContent className="w-[calc(100%-1rem)] max-w-md rounded-2xl p-4 sm:p-5">
+          <DialogHeader className="items-center space-y-2 text-center">
+            <div className="flex size-12 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600">
+              <CheckCircle2 className="size-6" />
+            </div>
+            <DialogTitle className="text-base">
+              {successSummary?.penyewaanId ? "Rental berhasil diaktifkan" : "Transaksi berhasil disiapkan"}
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-5">
+              {successSummary?.penyewaanId
+                ? "Rental sudah aktif. Unit telah ditetapkan dan serah-terima tercatat."
+                : "Transaksi pembelian berhasil tersimpan."}
+            </DialogDescription>
+          </DialogHeader>
+          {successSummary ? (
+            <div className="space-y-2 rounded-xl border bg-muted/20 p-3 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Penyewa</span>
+                <strong className="max-w-[65%] truncate text-right">{successSummary.renterName}</strong>
+              </div>
+              {successSummary.rentalNumber ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Nomor rental</span>
+                  <strong>{successSummary.rentalNumber}</strong>
+                </div>
+              ) : null}
+              {successSummary.startAt && successSummary.endAt ? (
+                <>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">Mulai sewa</span>
+                    <strong className="text-right">{formatRentalDateTime(successSummary.startAt)}</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">Kembali</span>
+                    <strong className="text-right">{formatRentalDateTime(successSummary.endAt)}</strong>
+                  </div>
+                </>
+              ) : null}
+              {successSummary.penyewaanId ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Total rental</span>
+                  <strong>{formatRentalMoney(successSummary.rentalTotal, "IDR")}</strong>
+                </div>
+              ) : null}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Diskon</span>
+                <strong className={successSummary.discountAmount > 0 ? "text-emerald-700 dark:text-emerald-300" : ""}>
+                  {successSummary.discountAmount > 0 ? "−" : ""}{formatRentalMoney(successSummary.discountAmount, "IDR")}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t pt-2">
+                <span className="font-semibold">Total transaksi</span>
+                <strong className="text-[14px]">{formatRentalMoney(successSummary.checkoutTotal, "IDR")}</strong>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Pembayaran</span>
+                <strong>{successSummary.paymentLabel}</strong>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Sudah dibayar</span>
+                <strong>{formatRentalMoney(successSummary.paidAmount, "IDR")}</strong>
+              </div>
+              {successSummary.penyewaanId ? (
+                <p className="border-t pt-2 text-[10px] text-muted-foreground">Status rental: {successSummary.rentalStatus}</p>
+              ) : null}
+            </div>
+          ) : null}
+          <DialogFooter className="flex-row gap-2 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 flex-1 text-xs sm:flex-none"
+              onClick={() => {
+                setSuccessDialogOpen(false);
+                setSuccessSummary(null);
+              }}
+            >
+              Selesai
+            </Button>
+            {successSummary?.penyewaanId ? (
+              <Button asChild className="h-9 flex-1 text-xs sm:flex-none">
+                <Link to={paths.penyewaan + "/" + successSummary.penyewaanId}>Lihat Rental</Link>
+              </Button>
+            ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={manualDiscountDialogOpen} onOpenChange={setManualDiscountDialogOpen}>
         <DialogContent className="flex max-h-[82dvh] w-[calc(100%-1rem)] max-w-md flex-col gap-0 overflow-hidden rounded-2xl p-0">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, Boxes, CheckCircle2, ChevronRight, Clock3, FileText, History, MapPin, QrCode, Search, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowRight, Boxes, CalendarClock, CheckCircle2, ChevronRight, Clock3, FileText, History, MapPin, QrCode, Search, Wrench } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -92,6 +92,14 @@ function getReadinessCopy(unit: InventoryUnit, operational?: InventoryOperationa
         action: "Buka Perawatan",
         href: paths.perawatan + "?unit_id=" + unit.unit_barang_id,
         icon: Wrench,
+      };
+    case "booking":
+      return {
+        title: "Dikunci untuk booking",
+        description: "Unit sedang dipisahkan untuk booking pelanggan.",
+        action: null,
+        href: null,
+        icon: CalendarClock,
       };
     case "rented":
       return {

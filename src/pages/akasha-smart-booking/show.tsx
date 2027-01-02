@@ -34,10 +34,13 @@ import {
   resolveAkashaSmartBookingChange,
   rotateAkashaSmartBookingAccess,
   confirmAkashaSmartBooking,
+  getAkashaSmartBookingLockRequirements,
+  lockAkashaSmartBookingUnits,
 } from "@/features/akasha-smart-booking/service";
 import type {
   AkashaSmartBookingAvailability,
   AkashaSmartBookingChangeRequest,
+  AkashaSmartBookingLockRequirement,
 } from "@/features/akasha-smart-booking/types";
 import { createAkashaPortalLink, readAkashaSmartBookingAccess, storeAkashaSmartBookingAccess } from "@/features/akasha-smart-booking/portal-link";
 import {
@@ -90,6 +93,23 @@ function formatDate(value: string | null, timezone = "Asia/Jakarta") {
     day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
     timeZone: timezone, hour12: false,
   }).format(date);
+}
+
+function daysUntilDate(value: string | null, timezone = "Asia/Jakarta") {
+  if (!value) return null;
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+  const date = value.slice(0, 10);
+  const parse = (item: string) => {
+    const [year, month, day] = item.split("-").map(Number);
+    return Date.UTC(year, month - 1, day);
+  };
+  return Math.round((parse(date) - parse(today)) / 86_400_000);
+}
+
+function lockRequirementKey(requirement: AkashaSmartBookingLockRequirement) {
+  return requirement.line_id + ":" + (requirement.component_id ?? "direct");
 }
 
 function formatDateTime(value: string | null, timezone = "Asia/Jakarta") {
@@ -282,6 +302,15 @@ export function AkashaSmartBookingShow() {
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
   const [dpChoice, setDpChoice] = useState<"none" | "received" | "">("");
   const [dpInput, setDpInput] = useState("");
+  const [lockChoice, setLockChoice] = useState<"lock" | "no_lock" | "">("");
+  const [lockDialogOpen, setLockDialogOpen] = useState(false);
+  const [selectedLockUnits, setSelectedLockUnits] = useState<Record<string, string[]>>({});
+  const [confirmationSuccess, setConfirmationSuccess] = useState<{
+    dpAmount: number;
+    dpPercent: number;
+    lockAfterConfirm: boolean;
+  } | null>(null);
+  const [confirmationSuccessOpen, setConfirmationSuccessOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
@@ -318,6 +347,89 @@ export function AkashaSmartBookingShow() {
     queryFn: () => getAkashaSmartBooking(id),
     staleTime: 10_000,
     refetchInterval: 30_000,
+  });
+
+  const lockRequirementsQuery = useQuery({
+    queryKey: ["akasha-smart-booking", "lock-requirements", current?.usahaId, id, booking.data?.revision],
+    enabled: Boolean(lockDialogOpen && canReview && booking.data?.smart_booking_id),
+    queryFn: async () => {
+      const source = booking.data;
+      if (!source || !current?.usahaId) return [];
+      const requirements = await getAkashaSmartBookingLockRequirements(source.smart_booking_id);
+      const productIds = Array.from(new Set(requirements.map((item) => item.barang_id).filter(Boolean)));
+      const variantIds = Array.from(new Set(requirements.map((item) => item.varian_barang_id).filter((value): value is string => Boolean(value))));
+      const [productMediaResult, variantMediaResult] = await Promise.all([
+        productIds.length
+          ? supabase.from("barang_media")
+            .select("barang_id,storage_bucket,storage_path,is_cover,urutan")
+            .eq("usaha_id", current.usahaId).in("barang_id", productIds).eq("status", "valid")
+            .order("is_cover", { ascending: false }).order("urutan", { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
+        variantIds.length
+          ? supabase.from("varian_barang_media")
+            .select("varian_barang_id,storage_bucket,storage_path,is_cover,urutan")
+            .eq("usaha_id", current.usahaId).in("varian_barang_id", variantIds).eq("status", "valid")
+            .order("is_cover", { ascending: false }).order("urutan", { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (productMediaResult.error) throw productMediaResult.error;
+      if (variantMediaResult.error) throw variantMediaResult.error;
+      const productImageById = new Map<string, string>();
+      const variantImageById = new Map<string, string>();
+      for (const media of productMediaResult.data ?? []) {
+        if (!productImageById.has(media.barang_id)) {
+          productImageById.set(media.barang_id, supabase.storage.from(media.storage_bucket).getPublicUrl(media.storage_path).data.publicUrl);
+        }
+      }
+      for (const media of variantMediaResult.data ?? []) {
+        if (!variantImageById.has(media.varian_barang_id)) {
+          variantImageById.set(media.varian_barang_id, supabase.storage.from(media.storage_bucket).getPublicUrl(media.storage_path).data.publicUrl);
+        }
+      }
+      const pickupAt = source.requested_pickup_at
+        ?? (source.requested_pickup_date ? source.requested_pickup_date + "T00:00:00+07:00" : null);
+      const returnAt = source.requested_return_at
+        ?? (source.requested_return_date
+          ? new Date(new Date(source.requested_return_date + "T00:00:00+07:00").getTime() + 86_400_000 - 1000).toISOString()
+          : null);
+      if (!pickupAt || !returnAt) throw new Error("Jadwal pengambilan dan pengembalian belum ditentukan.");
+      return Promise.all(requirements.map(async (requirement) => {
+        if (requirement.inventory_mode !== "serialized" || !Number.isInteger(Number(requirement.required_quantity))) {
+          return {
+            ...requirement,
+            image_url: (requirement.varian_barang_id ? variantImageById.get(requirement.varian_barang_id) : null)
+              ?? productImageById.get(requirement.barang_id)
+              ?? null,
+            units: [],
+            unsupported: true as const,
+          };
+        }
+        const { data, error } = await supabase.rpc("find_inventory_unit_candidates", {
+          p_usaha_id: current.usahaId,
+          p_barang_id: requirement.barang_id,
+          p_varian_barang_id: requirement.varian_barang_id,
+          p_start_at: pickupAt,
+          p_end_at: returnAt,
+          p_preferred_unit_id: null,
+          p_exclude_penyewaan_id: null,
+          p_limit: 100,
+        });
+        if (error) throw error;
+        const units = ((data ?? []) as Array<{
+          unit_barang_id: string; unit_code: string; status: string;
+          lokasi_nama: string | null; eligibility: boolean; conflict: boolean;
+        }>).filter((unit) => unit.status === "ready" && unit.eligibility === true && unit.conflict !== true);
+        return {
+          ...requirement,
+          image_url: (requirement.varian_barang_id ? variantImageById.get(requirement.varian_barang_id) : null)
+            ?? productImageById.get(requirement.barang_id)
+            ?? null,
+          units,
+          unsupported: false as const,
+        };
+      }));
+    },
+    staleTime: 0,
   });
 
   const bookingImages = useQuery({
@@ -496,25 +608,74 @@ export function AkashaSmartBookingShow() {
   };
 
   const confirmationMutation = useMutation({
-    mutationFn: async (dpAmount: number) => {
+    mutationFn: async (input: { dpAmount: number; lockAfterConfirm: boolean }) => {
       if (!booking.data || !canReview) throw new Error("Akses untuk mengonfirmasi booking tidak diberikan.");
       return confirmAkashaSmartBooking({
         smartBookingId: booking.data.smart_booking_id,
         expectedRevision: booking.data.revision,
-        dpAmount,
+        dpAmount: input.dpAmount,
       });
     },
-    onSuccess: async (result) => {
+    onSuccess: async (result, variables) => {
       setActionError(null);
-      setActionMessage(result.dp_amount > 0
-        ? "Booking dikonfirmasi. DP " + formatCurrency(result.dp_amount, booking.data?.currency_code) + " (" + result.dp_percent.toLocaleString("id-ID", { maximumFractionDigits: 1 }) + "%) berhasil dicatat."
-        : "Booking dikonfirmasi tanpa DP.");
+      setActionMessage(null);
+      setConfirmationSuccess({
+        dpAmount: result.dp_amount,
+        dpPercent: result.dp_percent,
+        lockAfterConfirm: result.dp_amount > 0 && variables.lockAfterConfirm,
+      });
       setConfirmDialogOpen(false);
       setDpChoice("");
       setDpInput("");
-      await refreshAll();
+      setLockChoice("");
+      setConfirmationSuccessOpen(true);
+      void refreshAll().catch(() => {
+        setActionError("Konfirmasi sudah tersimpan, tetapi detail belum berhasil diperbarui. Muat ulang halaman untuk melihat data terbaru.");
+      });
     },
     onError: (error: unknown) => setActionError(error instanceof Error ? error.message : "Konfirmasi booking gagal disimpan."),
+  });
+
+  const lockUnitsMutation = useMutation({
+    mutationFn: async () => {
+      const source = booking.data;
+      const requirements = lockRequirementsQuery.data ?? [];
+      if (!source || !canReview) throw new Error("Akses untuk mengunci barang tidak diberikan.");
+      if (!requirements.length) throw new Error("Booking ini tidak memiliki unit fisik rental untuk dikunci.");
+      const units = requirements.flatMap((requirement) => {
+        const ids = selectedLockUnits[lockRequirementKey(requirement)] ?? [];
+        return ids.map((unitBarangId) => ({
+          line_id: requirement.line_id,
+          component_id: requirement.component_id,
+          unit_barang_id: unitBarangId,
+        }));
+      });
+      const requirementComplete = requirements.every((requirement) => {
+        const ids = selectedLockUnits[lockRequirementKey(requirement)] ?? [];
+        return !("unsupported" in requirement && requirement.unsupported)
+          && ids.length === Number(requirement.required_quantity);
+      });
+      if (!requirementComplete) throw new Error("Pilih unit fisik sesuai jumlah setiap barang.");
+      if (new Set(units.map((unit) => unit.unit_barang_id)).size !== units.length) {
+        throw new Error("Satu unit fisik tidak boleh dipilih lebih dari satu kali.");
+      }
+      return lockAkashaSmartBookingUnits({
+        smartBookingId: source.smart_booking_id,
+        expectedRevision: source.revision,
+        units,
+        idempotencyKey: "smart-booking-lock-" + createClientId(),
+        requestId: createClientId(),
+      });
+    },
+    onSuccess: async (result) => {
+      setLockDialogOpen(false);
+      setSelectedLockUnits({});
+      setActionError(null);
+      setActionMessage(result.locked_unit_count + " unit fisik berhasil dikunci untuk booking.");
+      await refreshAll();
+      await queryClient.invalidateQueries({ queryKey: ["inventaris"] });
+    },
+    onError: (error: unknown) => setActionError(error instanceof Error ? error.message : "Penguncian barang gagal."),
   });
 
   const changeMutation = useMutation({
@@ -620,6 +781,27 @@ export function AkashaSmartBookingShow() {
   );
   const businessTimezone = detail?.business_timezone ?? "Asia/Jakarta";
   const recordedDp = detail?.dp_amount ?? null;
+  const daysToPickup = daysUntilDate(detail?.requested_pickup_date ?? null, businessTimezone);
+  const pickupLockHint = daysToPickup === null
+    ? "Jadwal pengambilan belum ditentukan."
+    : daysToPickup > 3
+      ? "Pengambilan " + daysToPickup + " hari lagi. Jika dikunci sekarang, unit langsung keluar dari stok siap sewa."
+      : daysToPickup >= 0
+        ? "Pengambilan dalam " + daysToPickup + " hari. Pastikan unit benar-benar sudah dipisahkan dari gudang."
+        : "Tanggal pengambilan sudah lewat. Periksa jadwal sebelum mengunci barang.";
+  const pickupNoLockHint = daysToPickup !== null && daysToPickup > 3
+    ? "Unit tetap dapat disewakan. Pengingat masuk pada H-3, H-2, dan H-1 agar admin memeriksa serta mengunci secara manual."
+    : "Unit tetap masuk stok siap sewa sampai admin mengunci secara manual.";
+  const selectedLockTotal = (lockRequirementsQuery.data ?? []).reduce(
+    (sum, requirement) => sum + (selectedLockUnits[lockRequirementKey(requirement)] ?? []).length,
+    0,
+  );
+  const lockRequirements = lockRequirementsQuery.data ?? [];
+  const lockRequirementsComplete = lockRequirements.length > 0
+    && lockRequirements.every((requirement) =>
+      !("unsupported" in requirement && requirement.unsupported)
+      && (selectedLockUnits[lockRequirementKey(requirement)] ?? []).length === Number(requirement.required_quantity),
+    );
   const recordedDpPercent = recordedDp !== null && (detail?.quote_total ?? 0) > 0
     ? (recordedDp / (detail?.quote_total ?? 1)) * 100
     : null;
@@ -673,7 +855,9 @@ export function AkashaSmartBookingShow() {
       "Durasi estimasi: " + (requestedStayLabel ?? "Belum ditentukan"),
       ...lines,
       "Perkiraan total sewa + beli: " + formatCurrency(estimatedBookingTotal, detail.currency_code),
-      "Catatan: estimasi tanggal mengasumsikan jam ambil dan kembali setara. Admin menghitung ulang berdasarkan waktu serah-terima aktual; stok belum dialokasikan.",
+      detail.stock_lock_status === "locked"
+        ? "Unit fisik booking sudah dikunci oleh admin."
+        : "Unit fisik belum dikunci; ketersediaan akan diperiksa saat transaksi.",
     ].join("\\n");
   }, [detail, businessTimezone, requestedStayLabel, estimatedBookingTotal]);
 
@@ -710,6 +894,7 @@ export function AkashaSmartBookingShow() {
     setActionError(null);
     setDpChoice("");
     setDpInput("");
+    setLockChoice("");
     setConfirmDialogOpen(true);
   }
 
@@ -720,8 +905,15 @@ export function AkashaSmartBookingShow() {
       setActionError("Nominal DP harus berupa angka rupiah bulat, lebih dari Rp0, dan tidak melebihi total booking.");
       return;
     }
+    if (dpChoice === "received" && !lockChoice) {
+      setActionError("Pilih Kunci barang atau Tidak kunci barang.");
+      return;
+    }
     setActionError(null);
-    confirmationMutation.mutate(amount);
+    confirmationMutation.mutate({
+      dpAmount: amount,
+      lockAfterConfirm: dpChoice === "received" && lockChoice === "lock",
+    });
   }
 
   async function handleRotateAccess() {
@@ -799,6 +991,11 @@ export function AkashaSmartBookingShow() {
                 <CheckCircle2 className="size-3.5" /> Konfirmasi & siapkan checkout
               </Button>
             ) : null}
+            {detail.dp_amount !== null && detail.dp_amount > 0 && detail.stock_lock_status !== "locked" && canReview && !closed ? (
+              <Button type="button" variant="outline" size="sm" className="col-span-2 h-9 gap-1.5 text-xs sm:col-span-1" onClick={() => { setSelectedLockUnits({}); setLockDialogOpen(true); }}>
+                <Warehouse className="size-3.5" /> Kunci barang
+              </Button>
+            ) : null}
             {canPrepareCheckout ? (
               <Button asChild size="sm" className="col-span-2 h-9 gap-1.5 text-xs sm:col-span-1">
                 <Link to={paths.penyewaan + "/walk-in?smart_booking_id=" + encodeURIComponent(detail.smart_booking_id)}>
@@ -811,7 +1008,9 @@ export function AkashaSmartBookingShow() {
         {detail.workflow_status === "ready_for_checkout" ? (
           <div className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.045] px-3 py-2 text-[10px] leading-4 text-muted-foreground">
             <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
-            Stok dan unit fisik akan diperiksa kembali saat transaksi disiapkan. Reservasi belum mengalokasikan unit.
+            {detail.stock_lock_status === "locked"
+              ? "Unit fisik sudah dipisahkan untuk booking ini."
+              : "Unit fisik diperiksa kembali saat transaksi disiapkan."}
           </div>
         ) : null}
       </header>
@@ -920,7 +1119,9 @@ export function AkashaSmartBookingShow() {
               <Card className="border-border/70 shadow-none">
                 <CardHeader className="flex-row items-center justify-between space-y-0 gap-2 pb-2 pt-3">
                   <CardTitle className="flex items-center gap-2 text-sm"><Warehouse className="size-4 text-primary" /> Ketersediaan saat ini</CardTitle>
-                  <Badge variant="outline" className="text-[9px]">Bukan jaminan stok</Badge>
+                  <Badge variant="outline" className="text-[9px]">
+                    {detail.stock_lock_status === "locked" ? "Unit fisik terkunci" : "Bukan jaminan stok"}
+                  </Badge>
                 </CardHeader>
                 <CardContent className="space-y-2.5 p-3 pt-0">
                   {availability.isLoading ? <Skeleton className="h-16 rounded-lg" /> : availability.error ? (
@@ -1005,6 +1206,30 @@ export function AkashaSmartBookingShow() {
                   </p>
                 </CardContent>
               </Card>
+              {detail.workflow_status !== "fulfilled" ? (
+              <Card className="mt-3 border-border/70 shadow-none">
+                <CardHeader className="flex-row items-center justify-between space-y-0 pb-2 pt-3">
+                  <CardTitle className="flex items-center gap-1.5 text-sm"><Warehouse className="size-4 text-primary" /> Barang booking</CardTitle>
+                  <Badge variant={detail.stock_lock_status === "locked" ? "default" : "secondary"} className="text-[9px]">
+                    {detail.stock_lock_status === "locked" ? "Terkunci" : "Belum dikunci"}
+                  </Badge>
+                </CardHeader>
+                <CardContent className="space-y-2 p-3 pt-0">
+                  {detail.stock_lock_status === "locked" ? (
+                    <>
+                      <p className="text-[10px] text-muted-foreground">{detail.locked_units?.length ?? 0} unit fisik dipisahkan untuk booking ini.</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(detail.locked_units ?? []).map((unit) => (
+                          <Badge key={unit.unit_barang_id} variant="outline" className="font-mono text-[9px]">{unit.kode_unit}</Badge>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[10px] leading-4 text-muted-foreground">Unit belum dipisahkan dari stok siap sewa.</p>
+                  )}
+                </CardContent>
+              </Card>
+              ) : null}
             </aside>
           </div>
         </TabsContent>
@@ -1147,6 +1372,97 @@ export function AkashaSmartBookingShow() {
         </TabsContent>
       </Tabs>
 
+      <Dialog open={lockDialogOpen} onOpenChange={(open) => { setLockDialogOpen(open); if (!open) { setSelectedLockUnits({}); lockUnitsMutation.reset(); } }}>
+        <DialogContent className="max-h-[92dvh] w-[calc(100%-1rem)] max-w-2xl overflow-y-auto rounded-2xl p-4 sm:p-5">
+          <DialogHeader className="space-y-1.5 text-left">
+            <DialogTitle className="text-base">Pilih unit fisik booking</DialogTitle>
+            <DialogDescription className="text-xs">Pilih unit siap disewakan sesuai jumlah setiap barang.</DialogDescription>
+          </DialogHeader>
+          {lockRequirementsQuery.isLoading ? (
+            <div className="space-y-2"><Skeleton className="h-20 rounded-xl" /><Skeleton className="h-20 rounded-xl" /></div>
+          ) : lockRequirementsQuery.isError ? (
+            <Alert variant="destructive" className="py-2"><AlertDescription className="text-xs">{lockRequirementsQuery.error.message}</AlertDescription></Alert>
+          ) : lockRequirementsQuery.data?.length ? (
+            <div className="space-y-3">
+              {lockRequirementsQuery.data.map((requirement) => {
+                const key = lockRequirementKey(requirement);
+                const selected = selectedLockUnits[key] ?? [];
+                const unsupported = "unsupported" in requirement && requirement.unsupported;
+                return (
+                  <section key={key} className="rounded-xl border border-border/70 p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <BookingItemImage
+                          src={requirement.image_url ?? bookingImages.data?.get(requirement.line_id)?.imageUrl}
+                          name={requirement.item_name}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold">{requirement.item_name}{requirement.variant_name ? " · " + requirement.variant_name : ""}</p>
+                          <p className="mt-0.5 text-[10px] text-muted-foreground">Pilih {requirement.required_quantity} unit fisik · {requirement.units?.length ?? 0} siap</p>
+                        </div>
+                      </div>
+                      <Badge variant={selected.length === Number(requirement.required_quantity) ? "default" : "secondary"} className="shrink-0 text-[9px]">
+                        {selected.length}/{requirement.required_quantity}
+                      </Badge>
+                    </div>
+                    {unsupported ? (
+                      <p className="rounded-lg bg-amber-500/10 p-2 text-[10px] leading-4 text-amber-800 dark:text-amber-200">Barang ini tidak menggunakan unit fisik satuan sehingga tidak dapat dikunci melalui Inventaris.</p>
+                    ) : requirement.units.length === 0 ? (
+                      <p className="rounded-lg bg-amber-500/10 p-2 text-[10px] leading-4 text-amber-800 dark:text-amber-200">Tidak ada unit siap disewakan yang tersedia untuk periode ini.</p>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                        {requirement.units.map((unit) => {
+                          const checked = selected.includes(unit.unit_barang_id);
+                          const usedElsewhere = Object.entries(selectedLockUnits).some(([otherKey, ids]) => otherKey !== key && ids.includes(unit.unit_barang_id));
+                          const disabled = usedElsewhere || (!checked && selected.length >= Number(requirement.required_quantity));
+                          return (
+                            <button
+                              key={unit.unit_barang_id}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => setSelectedLockUnits((current) => {
+                                const next = new Set(current[key] ?? []);
+                                if (next.has(unit.unit_barang_id)) next.delete(unit.unit_barang_id);
+                                else if (!usedElsewhere && next.size < Number(requirement.required_quantity)) next.add(unit.unit_barang_id);
+                                return { ...current, [key]: Array.from(next) };
+                              })}
+                              className={cn(
+                                "min-h-14 rounded-lg border px-2.5 py-2 text-left transition",
+                                checked ? "border-primary bg-primary/[0.07] ring-1 ring-primary/30" : "border-border/70 hover:bg-muted/50",
+                                disabled && "cursor-not-allowed opacity-40",
+                              )}
+                            >
+                              <span className="flex items-center justify-between gap-1">
+                                <span className="font-mono text-xs font-semibold">{unit.unit_code}</span>
+                                {checked ? <CheckCircle2 className="size-3.5 text-primary" /> : null}
+                              </span>
+                              <span className="mt-1 block truncate text-[9px] text-muted-foreground">{unit.lokasi_nama ?? "Lokasi belum diatur"}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">Tidak ada kebutuhan unit fisik pada booking ini.</p>
+          )}
+          {lockUnitsMutation.isError ? <Alert variant="destructive" className="py-2"><AlertDescription className="text-xs">{lockUnitsMutation.error instanceof Error ? lockUnitsMutation.error.message : "Penguncian unit gagal."}</AlertDescription></Alert> : null}
+          <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-3">
+            <p className="text-[10px] text-muted-foreground">{selectedLockTotal} unit dipilih</p>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" size="sm" className="h-9 text-xs" onClick={() => setLockDialogOpen(false)} disabled={lockUnitsMutation.isPending}>Batal</Button>
+              <Button type="button" size="sm" className="h-9 text-xs" disabled={!lockRequirementsComplete || lockUnitsMutation.isPending} onClick={() => lockUnitsMutation.mutate()}>
+                {lockUnitsMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Warehouse className="size-3.5" />}
+                Kunci {selectedLockTotal} unit
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={confirmDialogOpen} onOpenChange={setConfirmDialogOpen}>
         <DialogContent className="w-[calc(100%-1rem)] max-w-md rounded-2xl p-4 sm:p-5">
           <DialogHeader className="space-y-1.5 text-left">
@@ -1185,6 +1501,7 @@ export function AkashaSmartBookingShow() {
             </RadioGroup>
 
             {dpChoice === "received" ? (
+              <>
               <div className="space-y-2 rounded-xl border border-primary/20 bg-primary/[0.03] p-3">
                 <label htmlFor="booking-dp-amount" className="block text-xs font-semibold">Nominal DP (Rp)</label>
                 <Input
@@ -1215,9 +1532,24 @@ export function AkashaSmartBookingShow() {
                   <p className="text-[10px] text-destructive">Nominal DP tidak boleh melebihi total booking.</p>
                 ) : null}
               </div>
+              <div className="space-y-2 rounded-xl border border-border/70 p-3">
+                <p className="text-xs font-semibold">Penguncian barang</p>
+                <RadioGroup value={lockChoice} onValueChange={(value) => setLockChoice(value as "lock" | "no_lock")} className="grid grid-cols-2 gap-2">
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border p-2.5">
+                    <RadioGroupItem value="lock" />
+                    <span className="text-xs font-medium">Kunci barang</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border p-2.5">
+                    <RadioGroupItem value="no_lock" />
+                    <span className="text-xs font-medium">Tidak kunci barang</span>
+                  </label>
+                </RadioGroup>
+                {lockChoice ? <p className="text-[10px] leading-4 text-muted-foreground">{lockChoice === "lock" ? pickupLockHint + " Unit dipilih manual setelah konfirmasi." : pickupNoLockHint}</p> : <p className="text-[10px] text-muted-foreground">Pilih kebijakan stok untuk booking ini.</p>}
+              </div>
+              </>
             ) : null}
             <p className="text-[10px] leading-4 text-muted-foreground">
-              Pencatatan ini tidak membuat transaksi pembayaran, tidak menambah saldo kas, dan tidak mengunci barang.
+              DP hanya dicatat pada booking dan tidak masuk transaksi keuangan.
             </p>
             {confirmationMutation.isError ? (
               <Alert variant="destructive" className="py-2">
@@ -1245,10 +1577,78 @@ export function AkashaSmartBookingShow() {
               size="sm"
               className="h-9 flex-1 text-xs sm:flex-none"
               onClick={handleConfirmBooking}
-              disabled={!dpChoice || !dpInputValid || confirmationMutation.isPending}
+              disabled={!dpChoice || !dpInputValid || (dpChoice === "received" && !lockChoice) || confirmationMutation.isPending}
             >
               {confirmationMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}
               Konfirmasi & siapkan checkout
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={confirmationSuccessOpen}
+        onOpenChange={(open) => {
+          setConfirmationSuccessOpen(open);
+          if (!open) setConfirmationSuccess(null);
+        }}
+      >
+        <DialogContent className="w-[calc(100%-1rem)] max-w-sm rounded-2xl p-4 sm:p-5">
+          <DialogHeader className="items-center space-y-2 text-center">
+            <div className="flex size-12 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600">
+              <CheckCircle2 className="size-6" />
+            </div>
+            <DialogTitle className="text-base">Booking berhasil dikonfirmasi</DialogTitle>
+            <DialogDescription className="text-xs leading-5">
+              Status booking sudah diperbarui dan tersimpan.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 rounded-xl border bg-muted/20 p-3 text-xs">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">{confirmationSuccess?.dpAmount ? "DP diterima" : "Status DP"}</span>
+              <strong>{confirmationSuccess?.dpAmount
+                ? formatCurrency(confirmationSuccess.dpAmount, detail?.currency_code)
+                : "Belum dibayar"}</strong>
+            </div>
+            {confirmationSuccess?.dpAmount ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Persentase DP</span>
+                <strong>{confirmationSuccess.dpPercent.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%</strong>
+              </div>
+            ) : null}
+            <p className="border-t pt-2 text-[10px] leading-4 text-muted-foreground">
+              {confirmationSuccess?.dpAmount
+                ? "DP tersimpan pada booking. Pencatatan ini belum membuat transaksi keuangan."
+                : "Booking dikonfirmasi tanpa DP. Unit fisik belum dikunci dan tetap tersedia untuk penyewaan lain."}
+            </p>
+          </div>
+          <DialogFooter className="flex-row gap-2 sm:justify-end">
+            {confirmationSuccess?.lockAfterConfirm ? (
+              <Button
+                type="button"
+                size="sm"
+                className="h-9 flex-1 text-xs sm:flex-none"
+                onClick={() => {
+                  setConfirmationSuccessOpen(false);
+                  setConfirmationSuccess(null);
+                  setSelectedLockUnits({});
+                  setLockDialogOpen(true);
+                }}
+              >
+                <Warehouse className="size-3.5" /> Pilih unit
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant={confirmationSuccess?.lockAfterConfirm ? "outline" : "default"}
+              className="h-9 flex-1 text-xs sm:flex-none"
+              onClick={() => {
+                setConfirmationSuccessOpen(false);
+                setConfirmationSuccess(null);
+              }}
+            >
+              Selesai
             </Button>
           </DialogFooter>
         </DialogContent>

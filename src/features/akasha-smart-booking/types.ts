@@ -81,6 +81,18 @@ export type AkashaSmartBookingDetail = {
   business_timezone: string
   quote_total: number
   dp_amount: number | null
+  stock_lock_status: "not_locked" | "locked"
+  locked_units?: Array<{
+    unit_barang_id: string
+    kode_unit: string
+    barang_id: string
+    varian_barang_id: string | null
+    line_id: string
+    komponen_paket_id: string | null
+    item_name: string
+    variant_name: string | null
+    locked_at: string
+  }>
   currency_code: string
   quote_expires_at: string | null
   revision: number
@@ -243,4 +255,16 @@ export type AkashaSmartBookingCalendar = {
   agenda_total: number
   days: AkashaSmartBookingCalendarDay[]
   agenda: AkashaSmartBookingCalendarAgendaItem[]
+}
+
+
+export type AkashaSmartBookingLockRequirement = {
+  line_id: string
+  component_id: string | null
+  barang_id: string
+  varian_barang_id: string | null
+  item_name: string
+  variant_name: string | null
+  required_quantity: number
+  inventory_mode: "serialized" | "quantity" | "untracked" | string
 }

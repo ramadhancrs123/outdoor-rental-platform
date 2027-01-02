@@ -1086,12 +1086,18 @@ async function signUnitMediaRows(rows: Array<Omit<InventoryUnitMedia, "signed_ur
 }
 
 export async function listInventoryProductOverview(usahaId: string): Promise<InventoryProductOverview[]> {
-  const { data, error } = await supabase.rpc("inventory_product_overview", {
-    p_usaha_id: usahaId,
-  });
-  if (error) throw normalizeRpcError(error, "Ringkasan produk Inventaris");
+  const [overviewResult, bookingUnitsResult] = await Promise.all([
+    supabase.rpc("inventory_product_overview", { p_usaha_id: usahaId }),
+    supabase.from("unit_barang").select("barang_id").eq("usaha_id", usahaId).eq("status", "booking"),
+  ]);
+  if (overviewResult.error) throw normalizeRpcError(overviewResult.error, "Ringkasan produk Inventaris");
+  if (bookingUnitsResult.error) throw bookingUnitsResult.error;
+  const bookingCounts = new Map<string, number>();
+  for (const row of bookingUnitsResult.data ?? []) {
+    bookingCounts.set(row.barang_id, (bookingCounts.get(row.barang_id) ?? 0) + 1);
+  }
 
-  return ((data ?? []) as Array<Omit<InventoryProductOverview, "cover_url"> & {
+  return ((overviewResult.data ?? []) as Array<Omit<InventoryProductOverview, "cover_url" | "booking_unit"> & {
     cover_bucket: string | null;
     cover_path: string | null;
     latest_unit_updated_at: string | null;
@@ -1100,6 +1106,7 @@ export async function listInventoryProductOverview(usahaId: string): Promise<Inv
     total_unit: Number(row.total_unit ?? 0),
     ready_unit: Number(row.ready_unit ?? 0),
     rented_unit: Number(row.rented_unit ?? 0),
+    booking_unit: bookingCounts.get(row.barang_id) ?? 0,
     attention_unit: Number(row.attention_unit ?? 0),
     inspection_pending_unit: Number(row.inspection_pending_unit ?? 0),
     maintenance_unit: Number(row.maintenance_unit ?? 0),

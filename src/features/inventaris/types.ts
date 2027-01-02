@@ -332,6 +332,7 @@ export type InventoryProductOverview = {
   total_unit: number;
   ready_unit: number;
   rented_unit: number;
+  booking_unit: number;
   attention_unit: number;
   inspection_pending_unit: number;
   maintenance_unit: number;

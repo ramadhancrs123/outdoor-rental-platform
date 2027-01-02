@@ -269,6 +269,7 @@ export function InventoryShow() {
     mutationFn: async () => {
       if (!context.data || !id || !detail.data?.unit.updated_at) throw new Error("Status unit terbaru belum tersedia.");
       if (unit.status === "rented") throw new Error("Unit sedang disewa dan status operasional tidak dapat diubah dari sini.");
+      if (unit.status === "booking") throw new Error("Unit sedang dikunci untuk booking. Kelola melalui detail Smart Booking.");
       if (unit.status === "sold") throw new Error("Unit sudah terjual dan tidak dapat diaktifkan kembali dari Inventaris.");
       return setInventoryUnitOperationalStatus(
         context.data.usahaId,

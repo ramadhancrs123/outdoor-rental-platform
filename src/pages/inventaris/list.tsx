@@ -343,6 +343,7 @@ export function InventoryList() {
       total: activeFilteredProducts.reduce((sum, product) => sum + product.total_unit, 0),
       ready: activeFilteredProducts.reduce((sum, product) => sum + product.ready_unit, 0),
       rented: activeFilteredProducts.reduce((sum, product) => sum + product.rented_unit, 0),
+      booking: activeFilteredProducts.reduce((sum, product) => sum + product.booking_unit, 0),
       attention: activeFilteredProducts.reduce((sum, product) => sum + product.attention_unit, 0),
     }),
     [activeFilteredProducts],
@@ -462,11 +463,12 @@ export function InventoryList() {
             </div>
 
             {productCatalogStatus === "active" ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
               {[
                 { label: "Total unit aktif", value: filteredProductSummary.total, Icon: Boxes, bg: "bg-primary/[0.06] text-foreground" },
                 { label: "Siap disewakan", value: filteredProductSummary.ready, Icon: CheckCircle2, bg: "bg-emerald-50/55 text-emerald-700 dark:bg-emerald-950/15 dark:text-emerald-300" },
                 { label: "Disewa", value: filteredProductSummary.rented, Icon: CalendarClock, bg: "bg-amber-50/55 text-amber-700 dark:bg-amber-950/15 dark:text-amber-300" },
+                { label: "Booking", value: filteredProductSummary.booking, Icon: CalendarClock, bg: "bg-orange-50/65 text-orange-700 dark:bg-orange-950/20 dark:text-orange-300" },
                 { label: "Perhatian", value: filteredProductSummary.attention, Icon: CircleAlert, bg: "bg-rose-50/65 text-rose-700 dark:bg-rose-950/15 dark:text-rose-300" },
               ].map(({ label, value, Icon, bg }) => (
                 <div key={label} className={"rounded-xl px-3 py-2.5 " + bg}>
@@ -708,6 +710,7 @@ export function InventoryList() {
                               <span className="font-semibold text-foreground">{product.total_unit} unit</span>
                               <span className="text-emerald-600">{product.ready_unit} siap</span>
                               <span className="text-amber-600">{product.rented_unit} disewa</span>
+                              {product.booking_unit > 0 ? <span className="text-orange-600">{product.booking_unit} booking</span> : null}
                               <span className="text-rose-600">{product.attention_unit} perhatian</span>
                             </>
                           ) : (
@@ -754,9 +757,10 @@ export function InventoryList() {
                                 <span className="text-xs font-semibold">{product.total_unit} unit</span>
                                 <ArrowRight className="ml-auto size-4 text-muted-foreground" />
                               </div>
-                              <div className="mt-2 grid grid-cols-3 gap-1 text-[10px]">
+                              <div className="mt-2 grid grid-cols-4 gap-1 text-[10px]">
                                 <span className="flex items-center gap-1 font-semibold text-emerald-600"><CheckCircle2 className="size-3.5" /> {product.ready_unit}</span>
                                 <span className="flex items-center gap-1 font-semibold text-amber-600"><CalendarClock className="size-3.5" /> {product.rented_unit}</span>
+                                <span className="flex items-center gap-1 font-semibold text-orange-600"><CalendarClock className="size-3.5" /> {product.booking_unit}</span>
                                 <span className="flex items-center gap-1 font-semibold text-rose-600"><CircleAlert className="size-3.5" /> {product.attention_unit}</span>
                               </div>
                             </>

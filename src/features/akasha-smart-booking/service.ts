@@ -6,6 +6,7 @@ import type {
   AkashaSmartBookingListResult,
   AkashaSmartBookingStatus,
   AkashaSmartBookingSummary,
+  AkashaSmartBookingLockRequirement,
 } from "./types"
 
 type RpcError = { message?: string; details?: string; hint?: string; code?: string } | null
@@ -86,6 +87,41 @@ export async function getAkashaSmartBooking(
     "admin_get_akasha_smart_booking",
     { p_smart_booking_id: smartBookingId },
     "Detail Reservasi tidak dapat dimuat.",
+  )
+}
+
+export async function getAkashaSmartBookingLockRequirements(
+  smartBookingId: string,
+): Promise<AkashaSmartBookingLockRequirement[]> {
+  return rpc(
+    "admin_get_akasha_smart_booking_lock_requirements",
+    { p_smart_booking_id: smartBookingId },
+    "Kebutuhan unit booking tidak dapat dimuat.",
+  )
+}
+
+export async function lockAkashaSmartBookingUnits(input: {
+  smartBookingId: string
+  expectedRevision: number
+  units: Array<{ line_id: string; component_id: string | null; unit_barang_id: string }>
+  idempotencyKey: string
+  requestId: string
+}) {
+  return rpc<{
+    smart_booking_id: string
+    stock_lock_status: "locked"
+    locked_unit_count: number
+    revision: number
+  }>(
+    "admin_lock_akasha_smart_booking_units",
+    {
+      p_smart_booking_id: input.smartBookingId,
+      p_expected_revision: input.expectedRevision,
+      p_units: input.units,
+      p_idempotency_key: input.idempotencyKey,
+      p_request_id: input.requestId,
+    },
+    "Penguncian unit fisik booking gagal disimpan.",
   )
 }
 

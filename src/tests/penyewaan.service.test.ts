@@ -476,6 +476,33 @@ describe("Penyewaan trusted command service", () => {
     });
   });
 
+  test("availability preview never counts booking-locked physical units for normal walk-in", async () => {
+    rpcMock.mockResolvedValue({
+      data: [
+        { unit_barang_id: "unit-booking-locked", status: "booking", eligibility: false, conflict: false },
+        { unit_barang_id: "unit-ready", status: "ready", eligibility: true, conflict: false },
+      ],
+      error: null,
+    });
+
+    await expect(previewDirectRentalAvailability("usaha-1", {
+      barangId: "barang-1",
+      requestedUnits: 1,
+      startAt: "2027-01-02T01:00:00.000Z",
+      endAt: "2027-01-03T01:00:00.000Z",
+    })).resolves.toEqual({
+      readyPhysicalUnits: 1,
+      requestedUnits: 1,
+      physicalCheck: "pass",
+    });
+
+    expect(rpcMock).toHaveBeenCalledWith("find_inventory_unit_candidates", expect.objectContaining({
+      p_usaha_id: "usaha-1",
+      p_barang_id: "barang-1",
+      p_exclude_penyewaan_id: null,
+    }));
+  });
+
   test("availability preview rejects an invalid rental window before querying stock", async () => {
     await expect(previewDirectRentalAvailability("usaha-1", {
       barangId: "barang-1",
